@@ -1,0 +1,32 @@
+name: Update report data
+
+on:
+  schedule:
+    # ProtonDB publishes its export on no fixed day, so look once a week.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the summary from a new export
+        run: |
+          # Fetch the file list only, then the one export we need.
+          git clone --depth 1 --filter=blob:none --no-checkout https://github.com/bdefore/protondb-data.git "$RUNNER_TEMP/dump"
+          export_path=$(python3 data/build_summary.py --latest "$RUNNER_TEMP/dump")
+          name=$(basename "$export_path")
+          if [ "$(jq -r .dump data/summary.json)" = "$name" ]; then
+            echo "Already built from $name"
+            exit 0
+          fi
+          git -C "$RUNNER_TEMP/dump" show "HEAD:$export_path" > "$RUNNER_TEMP/$name"
+          python3 data/build_summary.py "$RUNNER_TEMP/$name" data/summary.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update report data from $name" data/summary.json
+          git push
