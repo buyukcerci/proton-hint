@@ -10,6 +10,7 @@ const TEST_BUILD = true;
 interface Game {
 	valve?: { tool?: string; category: number; tested?: number };
 	valveError?: string;
+	reportsError?: string;
 	community?: GameSummary;
 	gpu?: Gpu | 'none';
 	timing?: string;
@@ -28,13 +29,20 @@ const Icon = () => (
 	</svg>
 );
 
+/** Millennium hands over JSON text from the backend already parsed. Text is accepted too. */
+function readReply(reply: unknown): Game {
+	const value: unknown = typeof reply === 'string' ? JSON.parse(reply) : reply;
+	if (typeof value !== 'object' || value === null) throw new Error('empty reply');
+	return value;
+}
+
 function useGame(appId: number): Game | null {
 	const [game, setGame] = useState<Game | null>(null);
 	useEffect(() => {
 		let current = true;
 		backend.get_game(appId)
-			.then((reply: string) => JSON.parse(reply) as Game)
-			.catch((error: unknown) => ({ valveError: String(error) }))
+			.then(readReply)
+			.catch((error: unknown): Game => ({ valveError: String(error), reportsError: String(error) }))
 			.then((found: Game) => { if (current) setGame(found); });
 		return () => { current = false; };
 	}, [appId]);
@@ -59,6 +67,7 @@ export function Entry({ appId, classes }: { appId: number; classes: RowClasses }
 		valve: valve?.tool && valve.category >= WORKS_FROM ? { tool: valve.tool, tested: valve.tested } : null,
 		community: game.community,
 		gpu: game.gpu === 'none' ? null : game.gpu,
+		failed: { valve: Boolean(game.valveError), reports: Boolean(game.reportsError) },
 	});
 
 	const lines = hint ? [...hint.tooltip] : ['Looking up this game'];
@@ -66,7 +75,7 @@ export function Entry({ appId, classes }: { appId: number; classes: RowClasses }
 	if (TEST_BUILD && game) {
 		lines.push(
 			`Test: tool "${inUse?.tool ?? '?'}", priority ${inUse?.priority ?? '?'}`,
-			`Test: Valve "${valve?.tool ?? '-'}", category ${valve?.category ?? '-'}${game.valveError ? `, ${game.valveError}` : ''}`,
+			`Test: Valve "${valve?.tool ?? '-'}", category ${valve?.category ?? '-'}${game.valveError ? `, ${game.valveError}` : ''}${game.reportsError && game.reportsError !== game.valveError ? `, ${game.reportsError}` : ''}`,
 			`Test: ${game.gpu ?? '?'}, ${game.timing ?? '?'}`,
 		);
 	}

@@ -205,6 +205,12 @@ package.preload.millennium = function()
 end
 package.preload.json = function() return { decode = function(text) return { text = text } end } end
 local reports = require("reports")
+local real_read = require("millennium").assets.read
+require("millennium").assets.read = function() return nil end
+local missing, why = reports.game(1091500)
+eq("no data file gives no row", missing, nil)
+eq("no data file says why", why, "report data not readable")
+require("millennium").assets.read = real_read
 local f = assert(io.open("data/summary.json", "rb"))
 local rows, bad = 0, 0
 for id in f:read("*a"):gmatch('"(%d+)":%[') do
@@ -215,7 +221,9 @@ end
 f:close()
 eq("every row can be cut out", bad, 0)
 eq("there are rows", rows > 1000, true)
-eq("a game without reports", reports.game(1), nil)
+local nothing, no_error = reports.game(1)
+eq("a game without reports", nothing, nil)
+eq("a game without reports is no error", no_error, nil)
 
 os.execute("rm -r '" .. tmp .. "'")
 print(("%d checks, %d failed"):format(count, failed))

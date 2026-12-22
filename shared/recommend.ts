@@ -20,6 +20,8 @@ export interface Input {
 	latestStable?: number | null;
 	gpu?: Gpu;
 	muted?: boolean;
+	/** What could not be read. Missing data and a failed look are different things to say. */
+	failed?: { valve?: boolean; reports?: boolean };
 }
 
 export interface Hint {
@@ -89,6 +91,10 @@ function pick(input: Input): Pick {
 		}
 	}
 
+	if (!game && (input.failed?.valve || input.failed?.reports)) {
+		return { text: 'Couldn’t check', why: ['Something went wrong while looking this game up'], proton: null, runs: false };
+	}
+
 	const { total, positive } = game ? reports(game) : { total: 0, positive: 0 };
 	const summary = `Works in ${positive} of ${total} reports, last 12 months`;
 	switch (game?.[0]) {
@@ -145,6 +151,7 @@ function compare(target: Proton, chosen: Proton, input: Input): { level: 'info' 
 export function recommend(input: Input): Hint {
 	const p = pick(input);
 	const tooltip = [...p.why];
+	if (input.failed?.valve && input.community) tooltip.push('Valve’s pick couldn’t be read');
 
 	const slow = p.runs && input.community ? slowdowns(input.community, input.gpu) : null;
 	const isSlow = slow !== null && slow.share >= SLOW_FROM;

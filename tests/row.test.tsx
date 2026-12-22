@@ -18,9 +18,11 @@ const doc = page.document as unknown as Document;
 const steam = page as unknown as Record<string, unknown>;
 const settle = () => new Promise(resolve => setTimeout(resolve, 260));
 const open = (path: string) => { steam.MainWindowBrowserManager = { m_lastLocation: { pathname: path } }; };
-const get_game = mock(async (appId: number) => JSON.stringify(appId === 10
+/** Millennium 3.8.0 parses replies that are JSON and passes other text on (ipc_main::lua_evaluate). */
+const throughMillennium = (reply: string): unknown => { try { return JSON.parse(reply); } catch { return reply; } };
+const get_game = mock(async (appId: number) => throughMillennium(JSON.stringify(appId === 10
 	? { valve: { tool: 'proton_experimental', category: 2, tested: 1796083200 }, gpu: 'amd', timing: '1.0 ms' }
-	: { community: ['d', '', [20, 19, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]], gpu: 'none' }));
+	: { community: ['d', '', [20, 19, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]], gpu: 'none' })));
 const unregister = mock(() => {});
 
 const ACHIEVEMENTS = '<div class="gs ach"><div class="gsr"><div class="mini">13/42</div></div></div>';
@@ -103,8 +105,36 @@ test('does nothing away from game pages', async () => {
 	expect(get_game).not.toHaveBeenCalled();
 });
 
-test('a failing backend still leaves a readable entry', async () => {
-	Object.assign(globalThis, { backend: { get_game: async () => { throw new Error('gone'); } } });
+test('takes the reply as text too', async () => {
+	Object.assign(globalThis, { backend: { get_game: async () => '{"valve":{"tool":"proton_9","category":3}}' } });
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	expect(doc.querySelector('.proton-hint')!.textContent).toBe('Recommended Proton9.0');
+});
+
+test('a failed look doesn’t pass for missing data', async () => {
+	const replies: Array<() => Promise<unknown>> = [
+		async () => { throw new Error('gone'); },
+		async () => null,
+		async () => 'not JSON',
+		async () => ({ valveError: 'app records not found', gpu: 'amd' }),
+		async () => ({ reportsError: 'report data not readable', gpu: 'amd' }),
+	];
+	for (const reply of replies) {
+		Object.assign(globalThis, { backend: { get_game: reply } });
+		doc.body.innerHTML = row(ACHIEVEMENTS);
+		stop = watchRow(doc);
+		await settle();
+		const entry = doc.querySelector('.proton-hint')!;
+		expect(entry.textContent).toBe('Recommended ProtonCouldn’t check');
+		expect(entry.getAttribute('title')).not.toContain('reports\n');
+		stop();
+	}
+});
+
+test('a game nobody reported on says so', async () => {
+	Object.assign(globalThis, { backend: { get_game: async () => ({ gpu: 'amd', timing: '0.1 ms' }) } });
 	doc.body.innerHTML = row(ACHIEVEMENTS);
 	stop = watchRow(doc);
 	await settle();

@@ -29,6 +29,13 @@ describe('what the section says', () => {
 		expect(recommend({ community: ['x', '', [21, 1, 0, 0, 0, 0, 0, 0, 0, 0], [9, 10, 0, 0, 9, 10]] })).toMatchObject({ text: 'Not working', slow: false });
 		expect(recommend({ community: null }).text).toBe('Not enough data');
 	});
+	test('a failed look is not the same as no data', () => {
+		expect(recommend({ failed: { valve: true } }).text).toBe('Couldn’t check');
+		expect(recommend({ failed: {} }).text).toBe('Not enough data');
+		const half = recommend({ community: CYBERPUNK, failed: { valve: true } });
+		expect(half.text).toBe('Default is fine');
+		expect(half.tooltip).toContain('Valve’s pick couldn’t be read');
+	});
 	test('every game in the real data gets a text', () => {
 		for (const game of Object.values(games)) {
 			for (const gpu of ['amd', 'nvidia', null] as const) {
@@ -81,6 +88,11 @@ describe('warning', () => {
 			{ valve, selected: { tool: 'proton_8', byUser: false } },
 			{ valve, selected: mine('proton_8'), muted: true },
 			{ valve, selected: mine('proton_experimental') },
+			// Native games run with a tool too: the Linux runtime.
+			{ valve, selected: { tool: 'steamlinuxruntime', byUser: false } },
+			{ valve, selected: mine('steamlinuxruntime') },
+			{ community: CYBERPUNK, selected: mine('steamlinuxruntime_sniper'), latestStable: 11 },
+			{ valve: { tool: 'native' }, selected: mine('proton_8'), latestStable: 11 },
 			{ community: null, selected: mine('proton_8'), latestStable: 11 },
 		];
 		for (const input of quiet) expect(recommend(input).level).toBe('none');
