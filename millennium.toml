@@ -1,0 +1,19 @@
+[plugin]
+id = "com.buyukcerci.proton-hint"
+name = "proton-hint"
+version = "0.1.0"
+author = "Osman Büyükçerçi"
+description = "Shows the recommended Proton version on Steam library pages and warns when a game uses a different one."
+
+[assets]
+resources = ["data/summary.json"]
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "build/proton-hint.star"

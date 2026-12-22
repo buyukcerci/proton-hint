@@ -2,9 +2,9 @@
 
 Shows the recommended Proton version on Steam library pages and warns when a game uses a different one.
 
-> **Early work.** There is nothing to install yet. The recommendation data and rules are here, the plugin that shows them in Steam comes next.
+> **Early work.** The first version is being tested and there is no release yet.
 
-proton-hint is going to be a [Millennium](https://steambrew.app) plugin for the desktop Steam client on Linux. It adds one more entry to the row beside the Play button, to the right of Achievements.
+proton-hint is a [Millennium](https://steambrew.app) plugin for the desktop Steam client on Linux. It adds one more entry to the row beside the Play button, to the right of Achievements.
 
 ## How it recommends
 
@@ -24,12 +24,21 @@ The warning appears when you picked a Proton for a game yourself and it is older
 python3 data/build_summary.py reports_nov1_2026.tar.gz data/summary.json
 ```
 
+## What it costs Steam
+
+- Only the game whose page is open is looked up. The library is never scanned and nothing is polled.
+- Reports are processed on GitHub. The plugin looks up one row of a small file and makes no request per game.
+- Valve's pick is read from Steam's own files in Millennium's separate backend process, one record at a time, and kept until Steam changes the file.
+
 ## Development
+
+You need [Bun](https://bun.sh) and LuaJIT.
 
 ```sh
 bun install
-bun run check          # types and the recommendation tests
+bun run check          # types, the rule, the play bar entry and the backend
 python3 -m pytest      # the data script
+bun run build          # build/proton-hint.star
 ```
 
 ## Licence
