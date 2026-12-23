@@ -4,4 +4,3 @@ build/
 *.star
 __pycache__/
 .pytest_cache/
-.millennium/lsp/

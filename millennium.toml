@@ -3,10 +3,10 @@ id = "com.buyukcerci.proton-hint"
 name = "proton-hint"
 version = "0.1.1"
 author = "Osman Büyükçerçi"
-description = "Shows the recommended Proton version on Steam library pages and warns when a game uses a different one."
+description = "Shows the recommended Proton version on Steam library pages."
 
 [assets]
-resources = ["data/summary.json"]
+resources = ["data/summary.json", "LICENSE", "data/LICENSE.md", "THIRD_PARTY.md"]
 
 [backend]
 entry = "backend/main.lua"

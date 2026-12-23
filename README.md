@@ -1,6 +1,6 @@
 # proton-hint
 
-Shows the recommended Proton version on Steam library pages and warns when a game uses a different one.
+Shows the recommended Proton version on Steam library pages.
 
 > **Early work.** The first version is being tested and there is no release yet.
 
@@ -8,21 +8,37 @@ proton-hint is a [Millennium](https://steambrew.app) plugin for the desktop Stea
 
 ## How it recommends
 
-1. **Valve's pick**, when Valve rates the game as working and names a Proton for it.
-2. **ProtonDB reports** otherwise. Another Proton is only recommended when it and the default both have at least 10 reports in the last 12 months, it does at least 20 points better, and chance doesn't explain the gap.
-3. When reports are few or split, it says so instead of guessing.
+1. **Valve's pick**, when Valve ties the game to a Proton, or rates the game as working and names a Proton for it.
+2. **Native**, when Steam runs the game's own Linux version.
+3. **ProtonDB reports** otherwise. Another Proton is only recommended when it and the default both have at least 10 reports, it does at least 20 points better, and chance doesn't explain the gap.
+4. If no other Proton stands out, the default is fine when it works in at least 80% of its reports. A game that works in less than 40% of all reports is shown as not working.
+5. When reports are few or split, it says so instead of guessing.
 
-Slowdowns people report are shown as a note, using reports from your own GPU brand when there are enough. They never change the recommendation.
+Reports count for 12 months, up to the date in the tooltip. About one in seven doesn't say which Proton it is about. Those are counted, but not used for the recommendation, so ProtonDB can show more reports than the plugin compares.
 
-The warning appears when you picked a Proton for a game yourself and it is older than the recommended one, or clearly worse in reports. Custom builds such as proton-cachyos are left alone.
+Slowdowns people report are shown as a note, using reports from your own GPU brand when there are enough. They never change the recommendation. Steam Deck reports count for the recommendation, but not for this note.
+
+**Planned:** a warning when you picked a Proton for a game yourself and it is older than the recommended one, or clearly worse in reports.
+
+## What it can't do
+
+- Steam's row holds one line. In a narrow window the text is shortened, and when there is no room for the icon either, the entry isn't visible.
+- Offline, Steam leaves this row empty, so the entry is missing too.
+- If the entry disappears from every game after a Steam update, Millennium probably needs an update for that Steam version. Its log then has a line that starts with `proton-hint:`.
 
 ## Data
 
-`data/summary.json` is built from ProtonDB's monthly export by `data/build_summary.py`. A scheduled job looks for a new export every week.
+`data/summary.json` is built from ProtonDB's monthly export by `data/build_summary.py`. A scheduled job looks for a new export every week and refuses one that looks broken.
+
+To build it yourself, download an export from [bdefore/protondb-data](https://github.com/bdefore/protondb-data/tree/master/reports). It takes about 3.5 GB of memory.
 
 ```sh
 python3 data/build_summary.py reports_nov1_2026.tar.gz data/summary.json
 ```
+
+- After a change to the script, start **Update report data** by hand under Actions, with "Build again" ticked. Add `--force` to the command above when the change moves so many games that the script refuses its own result.
+- The job fails, and GitHub sends a mail, when there has been no new export for 75 days.
+- GitHub switches scheduled jobs off after 60 days without a commit. If that happens, switch it on again under Actions.
 
 ## What it costs Steam
 
@@ -32,7 +48,7 @@ python3 data/build_summary.py reports_nov1_2026.tar.gz data/summary.json
 
 ## Development
 
-You need [Bun](https://bun.sh) and LuaJIT.
+You need [Bun](https://bun.sh), LuaJIT, Python 3 and pytest. On Arch and CachyOS: `sudo pacman -S bun luajit python-pytest`.
 
 ```sh
 bun install
@@ -43,6 +59,6 @@ bun run build          # build/proton-hint.star
 
 ## Licence
 
-The code is [MIT](LICENSE). `data/summary.json` is derived from [ProtonDB](https://www.protondb.com) data and is under the [ODbL](data/LICENSE.md).
+The code is [MIT](LICENSE). `data/summary.json` is derived from [ProtonDB](https://www.protondb.com) data and is under the [ODbL](data/LICENSE.md). The play bar entry is adapted from [ProtonDB Library Badges](https://github.com/Yohlo/protondb-library-badges) by Yohlo, also MIT, see [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Not affiliated with Valve, ProtonDB or Millennium.
