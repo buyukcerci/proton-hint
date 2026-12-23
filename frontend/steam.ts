@@ -1,11 +1,12 @@
 import { findClassModule, findModuleExport } from 'millennium';
-import type { ComponentType, ReactNode } from 'react';
+import type { ComponentType, CSSProperties, ReactNode } from 'react';
 import type { RowClasses } from './placement';
 
 /** The parts of Steam's own page this plugin touches, all of them undocumented. */
 interface SteamWindow {
 	MainWindowBrowserManager?: { m_lastLocation?: { pathname?: string } };
 	SP_REACTDOM?: { createRoot(host: Element): Root };
+	appStore?: { GetAppOverviewByAppID?(appId: number): { BIsApplicationOrTool?(): boolean } | null | undefined };
 	SteamClient?: {
 		Apps?: { RegisterForAppDetails?(appId: number, callback: (details: AppDetails) => void): { unregister(): void } };
 	};
@@ -26,7 +27,10 @@ interface AppDetails {
 export interface ToolInUse {
 	tool: string;
 	name: string;
-	/** Who chose it, as a number only Steam explains. 250 has been seen for a choice made by hand. */
+	/**
+	 * Who chose it, as a number only Steam explains. Its own settings page words 250 and 75 as
+	 * "selected by you for this title", but 75 has been seen on a game with nothing chosen.
+	 */
 	priority: number;
 }
 
@@ -37,6 +41,11 @@ export function openGame(): number | null {
 	const match = steam.MainWindowBrowserManager?.m_lastLocation?.pathname?.match(/\/library\/app\/(\d+)/);
 	const appId = match ? Number(match[1]) : 0;
 	return appId > 0 && appId < 0x80000000 ? appId : null;
+}
+
+/** Proton itself, the Linux runtimes and programs have a library page with a play bar too. */
+export function isTool(appId: number): boolean {
+	return steam.appStore?.GetAppOverviewByAppID?.(appId)?.BIsApplicationOrTool?.() ?? false;
 }
 
 export function createRoot(host: Element): Root | null {
@@ -56,14 +65,24 @@ export function watchTool(appId: number, callback: (tool: ToolInUse) => void): (
 }
 
 let classes: RowClasses | null = null;
+let warned = false;
 
-/** Steam's class names for the row. They change with every Steam build, so they are looked up by meaning. */
+/**
+ * Steam's class names for the row. They change with every Steam build, so they are looked up by meaning.
+ * Null when they or Steam's React are missing, and then nothing can be drawn: say why in the log, once.
+ */
 export function rowClasses(): RowClasses | null {
 	classes ??= (findClassModule(m => typeof m.GameStatsSection === 'string' && typeof m.PlayBarLabel === 'string') as RowClasses | undefined) ?? null;
-	return classes;
+	if (classes && steam.SP_REACTDOM) return classes;
+	if (!warned) {
+		warned = true;
+		console.warn(`proton-hint: ${classes ? 'Steam’s React' : 'the play bar’s class names'} not found, so nothing is shown. Millennium may need an update for this Steam version.`);
+	}
+	return null;
 }
 
-type TooltipProps = { toolTipContent: ReactNode; children: ReactNode };
+/** Steam passes everything but the tooltip's own settings on to the box it puts around the children. */
+type TooltipProps = { toolTipContent: ReactNode; children: ReactNode; style?: CSSProperties };
 let tooltip: ComponentType<TooltipProps> | null | undefined;
 
 /** Steam's own tooltip, or null when this Steam build doesn't have it where we look. */

@@ -1,6 +1,6 @@
 import { Entry } from './entry';
 import { place, sectionsIn } from './placement';
-import { createRoot, openGame, rowClasses, type Root } from './steam';
+import { createRoot, isTool, openGame, rowClasses, type Root } from './steam';
 
 interface Mounted {
 	host: HTMLElement;
@@ -11,10 +11,10 @@ interface Mounted {
 const SETTLE_MS = 150;
 
 /**
- * Keeps one entry in every play bar of a window, for the open game only.
+ * Keeps one entry in the play bar of a window, for the open game only.
  *
  * Steam gives no event for "the play bar was drawn", so this listens for page
- * changes, waits for them to settle, and off a game page does nothing at all.
+ * changes, looks at most once per SETTLE_MS, and off a game page does nothing at all.
  */
 export function watchRow(doc: Document): () => void {
 	const mounted = new Map<Element, Mounted>();
@@ -29,7 +29,8 @@ export function watchRow(doc: Document): () => void {
 
 	const update = () => {
 		timer = null;
-		const appId = openGame();
+		const open = openGame();
+		const appId = open !== null && !isTool(open) ? open : null;
 		const classes = appId === null && mounted.size === 0 ? null : rowClasses();
 		if (!classes) return;
 

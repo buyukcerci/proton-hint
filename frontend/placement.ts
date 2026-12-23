@@ -1,5 +1,5 @@
 export type RowClasses = Partial<Record<
-	'GameStatsSection' | 'GameStat' | 'GameStatIcon' | 'GameStatRight' | 'PlayBarLabel' | 'PlayBarDetailLabel'
+	'InPage' | 'GameStatsSection' | 'GameStat' | 'GameStatIcon' | 'GameStatIconForced' | 'GameStatRight' | 'PlayBarLabel' | 'PlayBarDetailLabel'
 	| 'LastPlayed' | 'LastPlayedInfo' | 'PlaytimeIcon' | 'StatusAndStats'
 	| 'MiniAchievements' | 'AchievementProgressRow' | 'AchievementSVG' | 'AchievementCountLabel',
 	string
@@ -40,6 +40,14 @@ export function place(host: Element, section: Element, classes: RowClasses): voi
 	if (host.parentElement !== achievements.parentElement || !after) achievements.after(host);
 }
 
+/**
+ * The rows to fill. Steam draws two play bars on a game page: the one people see, and
+ * a bar at the top that shows the game's name once the page is scrolled. The second
+ * has the same row in it, invisible but still under the mouse, so it is left alone.
+ */
 export function sectionsIn(doc: Document, classes: RowClasses): Element[] {
-	return classes.GameStatsSection ? Array.from(doc.querySelectorAll(byClass(classes.GameStatsSection))) : [];
+	if (!classes.GameStatsSection) return [];
+	const all = Array.from(doc.querySelectorAll(byClass(classes.GameStatsSection)));
+	const inPage = classes.InPage;
+	return inPage ? all.filter(section => section.closest(byClass(inPage))) : all;
 }

@@ -1,18 +1,26 @@
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
 const classes = {
-	StatusAndStats: 'sas', GameStatsSection: 'gss', GameStat: 'gs', GameStatIcon: 'gsi', GameStatRight: 'gsr',
+	InPage: 'inpage', GameStatIconForced: 'gsif', StatusAndStats: 'sas', GameStatsSection: 'gss', GameStat: 'gs', GameStatIcon: 'gsi', GameStatRight: 'gsr',
 	PlayBarLabel: 'pbl', PlayBarDetailLabel: 'pbd', LastPlayed: 'lp', LastPlayedInfo: 'lpi', PlaytimeIcon: 'pti',
 	MiniAchievements: 'mini', AchievementProgressRow: 'apr',
 };
 
 const page = new Window();
 Object.assign(globalThis, { window: page, document: page.document, MutationObserver: page.MutationObserver, IS_REACT_ACT_ENVIRONMENT: false });
-mock.module('millennium', () => ({ findClassModule: () => classes, findModuleExport: () => undefined }));
+let classesFound = false;
+let onWindow: (popup: unknown) => void = () => {};
+mock.module('millennium', () => ({
+	findClassModule: () => (classesFound ? classes : undefined),
+	findModuleExport: () => undefined,
+	definePlugin: (plugin: () => unknown) => plugin,
+	Millennium: { AddWindowCreateHook: (hook: typeof onWindow) => { onWindow = hook; } },
+}));
 
 const { createRoot } = await import('react-dom/client');
 const { watchRow } = await import('../frontend/row');
+const plugin = (await import('../frontend/index')).default as unknown as () => { onDismount(): void };
 
 const doc = page.document as unknown as Document;
 const steam = page as unknown as Record<string, unknown>;
@@ -24,10 +32,19 @@ const get_game = mock(async (appId: number) => throughMillennium(JSON.stringify(
 	? { valve: { tool: 'proton_experimental', category: 2, tested: 1796083200 }, gpu: 'amd', timing: '1.0 ms' }
 	: { community: ['d', '', [20, 19, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]], gpu: 'none' })));
 const unregister = mock(() => {});
+let tool = { strCompatToolName: 'proton_10', strCompatToolDisplayName: 'Proton 10.0-4', nCompatToolPriority: 250 };
+const PROTON_10 = tool;
+const register = mock((_: number, callback: (details: unknown) => void) => {
+	callback(tool);
+	return { unregister };
+});
 
-const ACHIEVEMENTS = '<div class="gs ach"><div class="gsr"><div class="mini">13/42</div></div></div>';
-const row = (inside = '', beside = '') => `<div class="sas"><div class="gss"><div class="gs">PLAY TIME</div>${inside}</div>${beside}</div>`;
-const order = (selector: string) => Array.from(doc.querySelectorAll(selector)).map(e =>
+const ACHIEVEMENTS = '<div class="gs mini ach"><div class="gsi"></div><div class="gsr"><div class="apr">13/42</div></div></div>';
+const bar = (name: string, inside: string) =>
+	`<div class="${name}"><div class="sas"><div class="gss"><div class="gs">PLAY TIME</div>${inside}</div><div>Game</div></div></div>`;
+/** A game page as Steam's own code draws it: a bar at the top that stays invisible until the page is scrolled, then the real one. */
+const row = (inside = '') => bar('top', '') + bar('inpage', inside);
+const order = (selector: string) => Array.from(doc.querySelectorAll(`.inpage ${selector}`)).map(e =>
 	e.classList.contains('proton-hint') ? 'ours' : e.classList.contains('ach') ? 'achievements' : 'other');
 
 let stop: () => void = () => {};
@@ -36,18 +53,35 @@ beforeEach(() => {
 	doc.body.innerHTML = '';
 	get_game.mockClear();
 	unregister.mockClear();
+	register.mockClear();
 	Object.assign(globalThis, { backend: { get_game } });
 	steam.SP_REACTDOM = { createRoot };
-	steam.SteamClient = { Apps: { RegisterForAppDetails: (_: number, callback: (d: unknown) => void) => {
-		callback({ strCompatToolName: 'proton_10', strCompatToolDisplayName: 'Proton 10.0-4', nCompatToolPriority: 250 });
-		return { unregister };
-	} } };
+	steam.appStore = undefined;
+	classesFound = true;
+	steam.SteamClient = { Apps: { RegisterForAppDetails: register } };
+	tool = PROTON_10;
 	open('/library/app/10');
 });
 afterEach(() => stop());
 
+// First, because the class names are kept once they are found.
+test('says why nothing is shown when Steam’s class names are not found', async () => {
+	const warn = spyOn(console, 'warn').mockImplementation(() => {});
+	classesFound = false;
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	for (let i = 0; i < 3; i++) {
+		doc.body.append(doc.createElement('p'));
+		await settle();
+	}
+	expect(doc.querySelector('.proton-hint')).toBeNull();
+	expect(warn).toHaveBeenCalledTimes(1);
+	expect(String(warn.mock.calls[0][0])).toContain('class names not found');
+	warn.mockRestore();
+});
+
 test('sits right of the achievements, inside or beside the stats', async () => {
-	for (const html of [row(ACHIEVEMENTS), row('', ACHIEVEMENTS)]) {
+	for (const html of [row(ACHIEVEMENTS), row().replace(/(<\/div>)(<div>Game<\/div><\/div><\/div>)$/, `$1${ACHIEVEMENTS}$2`)]) {
 		doc.body.innerHTML = html;
 		stop = watchRow(doc);
 		await settle();
@@ -56,12 +90,46 @@ test('sits right of the achievements, inside or beside the stats', async () => {
 	}
 });
 
+test('fills the visible bar only, with one lookup and one registration', async () => {
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	expect(doc.querySelectorAll('.proton-hint').length).toBe(1);
+	expect(doc.querySelector('.top .proton-hint')).toBeNull();
+	expect(get_game).toHaveBeenCalledTimes(1);
+	expect(register).toHaveBeenCalledTimes(1);
+});
+
+test('takes the width that is left instead of wrapping', async () => {
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	const entry = doc.querySelector<HTMLElement>('.proton-hint')!;
+	expect(entry.style.flexBasis).toBe('58px');
+	expect(entry.style.maxWidth).toBe('max-content');
+	expect(entry.querySelector('.gsif')).not.toBeNull();
+	for (const line of Array.from(entry.querySelectorAll<HTMLElement>('.pbl, .pbd'))) expect(line.style.textOverflow).toBe('ellipsis');
+});
+
+test('leaves the pages of Proton and other tools alone', async () => {
+	steam.appStore = { GetAppOverviewByAppID: (appId: number) => ({ BIsApplicationOrTool: () => appId === 10 }) };
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	expect(doc.querySelector('.proton-hint')).toBeNull();
+	expect(get_game).not.toHaveBeenCalled();
+	open('/library/app/20');
+	doc.body.append(doc.createElement('p'));
+	await settle();
+	expect(doc.querySelector('.proton-hint')).not.toBeNull();
+});
+
 test('moves when Steam draws the achievements later', async () => {
 	doc.body.innerHTML = row();
 	stop = watchRow(doc);
 	await settle();
 	expect(order('.gs')).toEqual(['other', 'ours']);
-	doc.querySelector('.gss')!.insertAdjacentHTML('beforeend', ACHIEVEMENTS);
+	doc.querySelector('.inpage .gss')!.insertAdjacentHTML('beforeend', ACHIEVEMENTS);
 	await settle();
 	expect(order('.gs')).toEqual(['other', 'achievements', 'ours']);
 	expect(get_game).toHaveBeenCalledTimes(1);
@@ -74,7 +142,40 @@ test('shows the pick, what Steam uses and its own icon', async () => {
 	const entry = doc.querySelector('.proton-hint')!;
 	expect(entry.textContent).toBe('Recommended ProtonExperimental');
 	expect(entry.querySelector('svg')).not.toBeNull();
-	expect(entry.getAttribute('title')).toContain('Valve’s pick for this game\nTested Dec 2026\nSteam uses: Proton 10.0-4');
+	expect(entry.getAttribute('title')).toContain('Valve’s pick for this game\nTested Dec 2026\nSteam uses: Proton 10.0-4\nClick to open ProtonDB');
+});
+
+test('Valve’s list comes before its compatibility test', async () => {
+	Object.assign(globalThis, { backend: { get_game: async () => ({ listed: 'proton-stable', valve: { tool: 'proton_experimental', category: 3 } }) } });
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	expect(doc.querySelector('.proton-hint')!.textContent).toBe('Recommended ProtonStable');
+});
+
+test('a game Steam runs without Proton says so', async () => {
+	tool = { strCompatToolName: 'steamlinuxruntime', strCompatToolDisplayName: 'Steam Linux Runtime 1.0', nCompatToolPriority: 75 };
+	open('/library/app/20');
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	expect(doc.querySelector('.proton-hint')!.textContent).toContain('Native, no Proton needed');
+});
+
+test('opens ProtonDB by mouse and keyboard, and tells a screen reader', async () => {
+	const opened = spyOn(page, 'open').mockImplementation(() => null as never);
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	const entry = doc.querySelector<HTMLElement>('.proton-hint')!;
+	expect([entry.getAttribute('role'), entry.getAttribute('tabindex')]).toEqual(['link', '0']);
+	expect(entry.getAttribute('aria-label')).toStartWith('Recommended Proton: Experimental. Valve’s pick for this game');
+	entry.click();
+	const press = (key: string) => entry.dispatchEvent(new page.KeyboardEvent('keydown', { key, bubbles: true }) as unknown as Event);
+	press('a');
+	press('Enter');
+	expect(opened.mock.calls.map(call => String(call[0]))).toEqual(Array(2).fill('steam://openurl_external/https://www.protondb.com/app/10'));
+	opened.mockRestore();
 });
 
 test('looks up only the open game and cleans up after it', async () => {
@@ -131,6 +232,49 @@ test('a failed look doesn’t pass for missing data', async () => {
 		expect(entry.getAttribute('title')).not.toContain('reports\n');
 		stop();
 	}
+});
+
+test('looks once more after a failed look, and only once', async () => {
+	let looks = 0;
+	Object.assign(globalThis, { backend: { get_game: async () => (++looks === 1
+		? { valveError: 'file ends early' } : { valve: { tool: 'proton_9', category: 3 }, reportsError: 'still broken' }) } });
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	expect(doc.querySelector('.proton-hint')!.textContent).toContain('Couldn’t check');
+	await new Promise(resolve => setTimeout(resolve, 3200));
+	expect(doc.querySelector('.proton-hint')!.textContent).toContain('9.0');
+	await new Promise(resolve => setTimeout(resolve, 3200));
+	expect(looks).toBe(2);
+}, 10_000);
+
+test('an answer the rule can’t read is a failed look, not a missing entry', async () => {
+	const warn = spyOn(console, 'warn').mockImplementation(() => {});
+	Object.assign(globalThis, { backend: { get_game: async () => ({ community: ['d', ''] }) } });
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	expect(doc.querySelector('.proton-hint')!.textContent).toBe('Recommended ProtonCouldn’t check');
+	expect(warn).toHaveBeenCalled();
+	warn.mockRestore();
+});
+
+test('lets go of a window that closes', async () => {
+	const { onDismount } = plugin();
+	const window = new Window();
+	const inside = window.document as unknown as Document;
+	inside.body.innerHTML = row(ACHIEVEMENTS);
+	onWindow({ m_strName: 'SP Desktop_uid0', m_popup: window });
+	await settle();
+	expect(inside.querySelectorAll('.proton-hint').length).toBe(1);
+	window.dispatchEvent(new window.Event('unload'));
+	expect(inside.querySelector('.proton-hint')).toBeNull();
+	expect(unregister).toHaveBeenCalledTimes(1);
+	inside.body.append(inside.createElement('p'));
+	await settle();
+	expect(inside.querySelector('.proton-hint')).toBeNull();
+	onDismount();
+	expect(unregister).toHaveBeenCalledTimes(1);
 });
 
 test('a game nobody reported on says so', async () => {

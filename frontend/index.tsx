@@ -1,4 +1,5 @@
 import { definePlugin, Millennium } from 'millennium';
+import { Icon } from './entry';
 import { watchRow } from './row';
 
 interface SteamPopup {
@@ -9,10 +10,17 @@ interface SteamPopup {
 const watched = new Map<Document, () => void>();
 
 function onWindow(popup: SteamPopup): void {
-	const doc = popup.m_popup?.document;
+	const view = popup.m_popup;
+	const doc = view?.document;
 	// The desktop client's main window. Big Picture and menus have other names.
 	if (!popup.m_strName?.startsWith('SP Desktop_') || !doc?.body || watched.has(doc)) return;
-	watched.set(doc, watchRow(doc));
+	const stop = watchRow(doc);
+	watched.set(doc, stop);
+	// Steam closes this window when Big Picture opens and makes a new one afterwards.
+	view?.addEventListener('unload', () => {
+		stop();
+		watched.delete(doc);
+	}, { once: true });
 }
 
 export default definePlugin(() => {
@@ -20,8 +28,14 @@ export default definePlugin(() => {
 
 	return {
 		title: 'proton-hint',
-		icon: <span />,
-		content: <div>Shows the recommended Proton on a game&rsquo;s library page.</div>,
+		icon: <Icon />,
+		content: (
+			<div>
+				<div>Shows the recommended Proton on a game&rsquo;s library page.</div>
+				<div>Report data from ProtonDB, under the ODbL 1.0 licence.</div>
+			</div>
+		),
+		// Millennium 3.8.0 never calls this. It reloads Steam's interface when a plugin is switched off.
 		onDismount() {
 			for (const stop of watched.values()) stop();
 			watched.clear();
