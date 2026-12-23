@@ -1,7 +1,7 @@
 [plugin]
 id = "com.buyukcerci.proton-hint"
 name = "proton-hint"
-version = "0.1.1"
+version = "0.1.3"
 author = "Osman Büyükçerçi"
 description = "Shows the recommended Proton version on Steam library pages."
 
