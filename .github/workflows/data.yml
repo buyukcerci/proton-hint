@@ -5,6 +5,11 @@ on:
     # ProtonDB publishes its export on no fixed day, so look once a week.
     - cron: '17 5 * * 1'
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Build again from the newest export, after a change to data/build_summary.py
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -13,20 +18,34 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This job can write to the repository, so it runs nothing but GitHub's own checkout and our script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the summary from a new export
+        env:
+          REBUILD: ${{ inputs.rebuild }}
         run: |
           # Fetch the file list only, then the one export we need.
           git clone --depth 1 --filter=blob:none --no-checkout https://github.com/bdefore/protondb-data.git "$RUNNER_TEMP/dump"
-          export_path=$(python3 data/build_summary.py --latest "$RUNNER_TEMP/dump")
+          # Fails when the exports are named differently or none has come for a long time, so GitHub sends a mail.
+          newest=$(python3 data/build_summary.py --latest "$RUNNER_TEMP/dump")
+          blob=${newest%% *}
+          export_path=${newest#* }
           name=$(basename "$export_path")
-          if [ "$(jq -r .dump data/summary.json)" = "$name" ]; then
+          # By content, not by name: an export has been replaced under its old name before.
+          if [ "$REBUILD" != true ] && [ "$(jq -r .blob data/summary.json)" = "$blob" ]; then
             echo "Already built from $name"
             exit 0
           fi
-          git -C "$RUNNER_TEMP/dump" show "HEAD:$export_path" > "$RUNNER_TEMP/$name"
+          git -C "$RUNNER_TEMP/dump" show "$blob" > "$RUNNER_TEMP/$name"
+          # Compares the new data with the old and stops when it looks broken.
           python3 data/build_summary.py "$RUNNER_TEMP/$name" data/summary.json
+          if git diff --quiet data/summary.json; then
+            echo "Nothing changed"
+            exit 0
+          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m "Update report data from $name" data/summary.json
+          # Someone may have pushed while this ran.
+          git pull --rebase
           git push
