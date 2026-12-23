@@ -4,8 +4,8 @@ import { compareAge, label, parseTool } from '../shared/proton';
 import { recommend, slowdowns, type GameSummary } from '../shared/recommend';
 
 const games = summary.games as unknown as Record<string, GameSummary>;
-const row = (verdict: string, worse: string, counts: number[], slow = [0, 0, 0, 0, 0, 0]): GameSummary =>
-	[verdict, worse, Array.from({ length: 11 }, (_, i) => counts[i] ?? 0), slow];
+const row = (verdict: string, worse: string, counts: number[], slow = [0, 0, 0, 0, 0, 0], days = 365): GameSummary =>
+	[verdict, worse, days, Array.from({ length: 11 }, (_, i) => counts[i] ?? 0), slow];
 
 // Copied from the November 2026 export, so new data can't fail these tests.
 const FORZA = row('m', '', [216, 133, 198, 94, 159, 92, 0, 0, 7, 5, 525], [212, 374, 172, 525, 391, 923]);
@@ -32,13 +32,13 @@ describe('tool names', () => {
 describe('what the section says', () => {
 	test('Valve’s pick comes first', () => {
 		const hint = recommend({ valve: { tool: 'proton_experimental', tested: 1796083200 }, community: CYBERPUNK });
-		expect(hint).toEqual({ text: 'Experimental', tooltip: ['Valve’s pick for this game', 'Tested Dec 2026'], level: 'none', slow: false });
+		expect(hint).toEqual({ text: 'Experimental', tooltip: ['Valve’s pick for this game', 'Tested Dec 2026', 'Works in 325 of 346 reports', 'ProtonDB reports'], level: 'none', slow: false });
 	});
 	test('without a Valve pick the reports decide', () => {
 		expect(recommend({ community: CYBERPUNK }).text).toBe('Default is fine');
 		expect(recommend({ community: ASSETTO }).text).toBe('GE-Proton (community)');
 		expect(recommend({ community: ASSETTO }).tooltip[0]).toBe('GE-Proton: works in 62 of 76 reports');
-		expect(recommend({ community: row('x', '', [21, 1], [9, 10, 0, 0, 9, 10]) })).toMatchObject({ text: 'Not working', slow: false });
+		expect(recommend({ community: row('x', '', [21, 1], [9, 10, 0, 0, 9, 10]) })).toMatchObject({ text: 'Mostly not working', slow: false });
 		expect(recommend({ community: null }).text).toBe('Not enough data');
 	});
 	test('a failed look is not the same as no data', () => {
@@ -76,10 +76,23 @@ describe('what the section says', () => {
 		// AKIBA'S TRIP: enough reports, none on the default
 		expect(recommend({ community: row('?', '', [0, 0, 0, 0, 13, 13]) }).tooltip).toContain('GE-Proton: works in 13 of 13 reports');
 	});
+	test('puts the reports beside Valve’s pick without changing it', () => {
+		const broken = row('x', '', [135, 4, 146, 12, 34, 4, 0, 0, 1, 0]);
+		const hint = recommend({ valve: { tool: 'proton-stable' }, community: broken, through: '2026-11-02' });
+		expect(hint).toMatchObject({ text: 'Stable', level: 'none' });
+		expect(hint.tooltip).toEqual(['Valve’s pick for this game', 'Works in 20 of 316 reports', 'ProtonDB reports, 12 months to Nov 2026']);
+		expect(recommend({ valve: { tool: 'native' }, community: broken }).tooltip).toContain('Works in 20 of 316 reports');
+		expect(recommend({ valve: { tool: 'proton-stable' }, community: row('?', '', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4]) }).tooltip).toEqual(['Valve’s pick for this game']);
+	});
+	test('says when only the last two months count', () => {
+		// FOR HONOR
+		const hint = recommend({ community: row('x', '', [16, 1, 2, 1, 2, 0], undefined, 60), through: '2026-11-02' });
+		expect(hint).toMatchObject({ text: 'Mostly not working', tooltip: ['Works in 2 of 20 reports', 'ProtonDB reports, 60 days to Nov 2026'] });
+	});
 	test('names the source and its date only where reports are counted', () => {
 		expect(recommend({ community: CYBERPUNK, through: '2026-11-02' }).tooltip.at(-1)).toBe('ProtonDB reports, 12 months to Nov 2026');
 		expect(recommend({ community: CYBERPUNK, through: 'soon' }).tooltip.at(-1)).toBe('ProtonDB reports');
-		expect(recommend({ valve: { tool: 'proton-stable' }, community: CYBERPUNK, through: '2026-11-02' }).tooltip).toEqual(['Valve’s pick for this game']);
+		expect(recommend({ valve: { tool: 'proton-stable' }, through: '2026-11-02' }).tooltip).toEqual(['Valve’s pick for this game']);
 		expect(recommend({ valve: { tool: 'proton-stable' }, community: FORZA, gpu: 'amd', through: '2026-11-02' }).tooltip.at(-1)).toContain('ProtonDB');
 	});
 	test('every game in the real data gets a text', () => {
@@ -114,12 +127,15 @@ describe('slowdown note', () => {
 describe('warning', () => {
 	const valve = { tool: 'proton_experimental' };
 	test('older than the pick', () => {
-		const hint = recommend({ valve, community: CYBERPUNK, selected: mine('proton_8') });
+		const hint = recommend({ valve, community: ASSETTO, selected: mine('proton_8') });
 		expect(hint).toMatchObject({ text: '⚠ Experimental · you use 8.0', level: 'warn' });
 	});
 	test('older than today’s stable when the default is fine', () => {
-		expect(recommend({ community: CYBERPUNK, selected: mine('proton_8'), latestStable: 11 }).level).toBe('warn');
-		expect(recommend({ community: CYBERPUNK, selected: mine('proton_11'), latestStable: 11 }).level).toBe('none');
+		const game = row('d', '', [20, 19, 0, 0, 0, 0, 0, 0, 4, 4]);
+		const hint = recommend({ community: game, selected: mine('proton_8'), latestStable: 11 });
+		expect(hint).toMatchObject({ level: 'warn', text: '⚠ Default is fine · you use 8.0' });
+		expect(hint.tooltip[0]).toBe('Your Proton is older than today’s Stable (11)');
+		expect(recommend({ community: game, selected: mine('proton_11'), latestStable: 11 }).level).toBe('none');
 	});
 	test('newer is only information', () => {
 		expect(recommend({ valve: { tool: 'proton_9' }, selected: mine('proton_10') }).level).toBe('info');
@@ -135,12 +151,30 @@ describe('warning', () => {
 		expect(hint).toMatchObject({ text: 'Default is fine · you use 8.0', level: 'info' });
 		expect(hint.tooltip[0]).toBe('Couldn’t tell which Proton is newest');
 	});
-	test('an older Proton that works as well as GE-Proton is only information', () => {
-		// Aniimo: GE is better than today's Stable, older Proton is too
+	test('an older Proton that players report as working is only information', () => {
+		const older = (n: number, yes: number, verdict = 'd') => row(verdict, '', [20, 19, 0, 0, 0, 0, 0, 0, n, yes]);
+		const hint = recommend({ community: CYBERPUNK, selected: mine('proton_8'), latestStable: 11, through: '2026-11-02' });
+		expect(hint).toMatchObject({ text: 'Default is fine · you use 8.0', level: 'info' });
+		expect(hint.tooltip[0]).toBe('You use an older Proton. It works in 16 of 17 reports');
+		const level = (community: GameSummary, pick?: { tool: string }, tool = 'proton_8') =>
+			recommend({ community, valve: pick, selected: mine(tool), latestStable: 11 }).level;
+		expect(level(older(5, 4))).toBe('info');
+		expect(level(older(4, 4))).toBe('warn');
+		expect(level(older(10, 7))).toBe('warn');
+		expect(level(older(5, 5), valve)).toBe('info');
+		expect(level(older(5, 5), { tool: 'proton-10.0-3' })).toBe('info');
+		// Those reports are not about today's Stable, nor about GE-Proton
+		expect(level(older(5, 5), valve, 'proton_11')).toBe('warn');
+		expect(level(older(5, 5), { tool: 'proton-10.0-3' }, 'GE-Proton9-27')).toBe('warn');
+		// Aniimo: GE is better than today's Stable, older Proton works too
 		const aniimo = row('g', '', [13, 7, 0, 0, 43, 39, 0, 0, 21, 20]);
-		expect(recommend({ community: aniimo, selected: mine('proton_10'), latestStable: 11 }).level).toBe('info');
-		expect(recommend({ community: aniimo, selected: mine('proton_11'), latestStable: 11 }).level).toBe('warn');
-		expect(recommend({ community: ASSETTO, selected: mine('proton_10'), latestStable: 11 }).level).toBe('warn');
+		expect(level(aniimo, undefined, 'proton_10')).toBe('info');
+		expect(level(aniimo, undefined, 'proton_11')).toBe('warn');
+		expect(level(ASSETTO, undefined, 'proton_10')).toBe('warn');
+	});
+	test('the date of the reports follows a remark that counts them', () => {
+		const hint = recommend({ valve: { tool: 'proton-10.0-3' }, community: CYBERPUNK, selected: mine('proton_8'), latestStable: 11, through: '2026-11-02' });
+		expect(hint.tooltip.at(-1)).toBe('ProtonDB reports, 12 months to Nov 2026');
 	});
 	test('Hotfix counts as newer than Stable', () => {
 		const hotfix = { tool: 'proton-hotfix' };

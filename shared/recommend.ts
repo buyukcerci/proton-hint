@@ -2,11 +2,11 @@ import { compareAge, label, parseTool, type Proton } from './proton';
 
 /**
  * One game in data/summary.json, as data/build_summary.py writes it:
- * verdict letter, letters of options clearly worse than the default,
+ * verdict letter, letters of options clearly worse than the default, days the reports cover,
  * [reports, positive] for official/experimental/ge/native/older, then the reports that name none of these,
  * [slowdowns, answers] for AMD/NVIDIA/every desktop.
  */
-export type GameSummary = [string, string, number[], number[]];
+export type GameSummary = [string, string, number, number[], number[]];
 
 export type Gpu = 'amd' | 'nvidia' | null;
 
@@ -37,8 +37,10 @@ export interface Hint {
 }
 
 const MIN_ANSWERS = 10;
-const MIN_GAP = 0.2;
 const SLOW_FROM = 0.25;
+/** An older Proton with this many reports and this share of good ones needs no warning. */
+const MIN_OLDER = 5;
+const GOOD_FROM = 0.8;
 const OPTIONS = ['official', 'experimental', 'ge', 'native', 'older'] as const;
 const OPTION_LABELS = ['Stable', 'Experimental', 'GE-Proton', 'Native', 'Older Proton'];
 
@@ -49,15 +51,15 @@ function reports(game: GameSummary): { total: number; positive: number; unnamed:
 	let total = 0;
 	let positive = 0;
 	for (let i = 0; i < OPTIONS.length; i++) {
-		total += game[2][2 * i];
-		positive += game[2][2 * i + 1];
+		total += game[3][2 * i];
+		positive += game[3][2 * i + 1];
 	}
-	return { total, positive, unnamed: game[2][2 * OPTIONS.length] ?? 0 };
+	return { total, positive, unnamed: game[3][2 * OPTIONS.length] ?? 0 };
 }
 
 function optionLine(game: GameSummary, option: (typeof OPTIONS)[number]): string | null {
 	const i = OPTIONS.indexOf(option);
-	const [n, yes] = [game[2][2 * i], game[2][2 * i + 1]];
+	const [n, yes] = [game[3][2 * i], game[3][2 * i + 1]];
 	return n ? `${OPTION_LABELS[i]}: works in ${yes} of ${n} reports` : null;
 }
 
@@ -65,16 +67,17 @@ const optionLines = (game: GameSummary, options: readonly (typeof OPTIONS)[numbe
 	options.map(option => optionLine(game, option)).filter((line): line is string => line !== null);
 
 /** Where the numbers come from and how old they are. */
-function sourceLine(through: string | null | undefined): string {
+function sourceLine(game: GameSummary | null | undefined, through: string | null | undefined): string {
 	const newest = new Date(`${through}T00:00:00Z`);
-	return Number.isNaN(newest.getTime()) ? 'ProtonDB reports' : `ProtonDB reports, 12 months to ${monthOf(newest)}`;
+	const span = !game || game[2] === 365 ? '12 months' : `${game[2]} days`;
+	return Number.isNaN(newest.getTime()) ? 'ProtonDB reports' : `ProtonDB reports, ${span} to ${monthOf(newest)}`;
 }
 
 /** Slowdown reports from the person's own GPU brand, or from every desktop when those are few. */
 export function slowdowns(game: GameSummary, gpu: Gpu | undefined): { share: number; line: string } | null {
 	const own = gpu === 'amd' ? 0 : gpu === 'nvidia' ? 2 : 4;
 	for (const i of own === 4 ? [4] : [own, 4]) {
-		const [slow, answers] = [game[3][i], game[3][i + 1]];
+		const [slow, answers] = [game[4][i], game[4][i + 1]];
 		if (answers < MIN_ANSWERS) continue;
 		const who = i === 0 ? 'AMD players' : i === 2 ? 'NVIDIA players' : 'Players';
 		return { share: slow / answers, line: `${who}: ${percent(slow, answers)} saw slowdowns (${slow} of ${answers} reports)` };
@@ -97,15 +100,18 @@ const NATIVE = 'Native, no Proton needed';
 
 function pick(input: Input): Pick {
 	const { valve, community: game } = input;
+	const { total, positive, unnamed } = game ? reports(game) : { total: 0, positive: 0, unnamed: 0 };
+	const summary = `Works in ${positive} of ${total} reports`;
 	if (valve) {
 		const proton = parseTool(valve.tool);
-		const tested = valve.tested ? [`Tested ${monthOf(new Date(valve.tested * 1000))}`] : [];
+		// Valve's test can be old, so what players say stands beside it. It never changes the pick.
+		const more = [...(valve.tested ? [`Tested ${monthOf(new Date(valve.tested * 1000))}`] : []), ...(total ? [summary] : [])];
 		if (proton.family === 'native') {
-			return { text: NATIVE, why: ['Valve recommends the Linux version', ...tested], proton: null, runs: true };
+			return { text: NATIVE, why: ['Valve recommends the Linux version', ...more], proton: null, runs: true, counts: total > 0 };
 		}
 		// A name we can't read is still Valve's pick, so it is shown as Valve wrote it.
 		const known = proton.family !== 'custom';
-		return { text: known ? label(proton) : valve.tool, why: ['Valve’s pick for this game', ...tested], proton: known ? proton : null, runs: true };
+		return { text: known ? label(proton) : valve.tool, why: ['Valve’s pick for this game', ...more], proton: known ? proton : null, runs: true, counts: total > 0 };
 	}
 
 	if (input.native) {
@@ -117,8 +123,6 @@ function pick(input: Input): Pick {
 		return { text: 'Couldn’t check', why: ['Something went wrong while looking this game up'], proton: null, runs: false };
 	}
 
-	const { total, positive, unnamed } = game ? reports(game) : { total: 0, positive: 0, unnamed: 0 };
-	const summary = `Works in ${positive} of ${total} reports`;
 	switch (game?.[0]) {
 		case 'g':
 		case 'e': {
@@ -131,7 +135,7 @@ function pick(input: Input): Pick {
 		case 'm':
 			return { text: 'Mixed reports', why: optionLines(game), proton: null, runs: true, counts: true };
 		case 'x':
-			return { text: 'Not working', why: [summary], proton: null, runs: false, counts: true };
+			return { text: 'Mostly not working', why: [summary], proton: null, runs: false, counts: true };
 		case 'n':
 			return { text: NATIVE, why: [summary], proton: null, runs: true, counts: true };
 		default: {
@@ -144,19 +148,19 @@ function pick(input: Input): Pick {
 	}
 }
 
-type Difference = { level: 'info' | 'warn'; why: string } | null;
+type Difference = { level: 'info' | 'warn'; why: string; counts?: boolean } | null;
 
 const COMMUNITY_BUILD: Difference = { level: 'info', why: 'You use a community build' };
 
-/** An older Proton that reports don't call worse than GE-Proton. GE is only measured against today's Stable. */
-function olderWorksToo(game: GameSummary | null | undefined): boolean {
-	if (!game) return false;
-	const share = (option: (typeof OPTIONS)[number]) => {
-		const i = 2 * OPTIONS.indexOf(option);
-		return game[2][i] >= MIN_ANSWERS ? game[2][i + 1] / game[2][i] : null;
-	};
-	const [older, ge] = [share('older'), share('ge')];
-	return older !== null && ge !== null && ge - older < MIN_GAP;
+/** For a warning about age: only information when players report that older Proton works. */
+function unlessOlderWorks(why: string, chosen: Proton, input: Input): Difference {
+	const latest = input.latestStable ?? null;
+	const older = chosen.family === 'stable' && chosen.version.length > 0 && (latest === null || chosen.version[0] < latest);
+	const i = 2 * OPTIONS.indexOf('older');
+	const [n, yes] = older && input.community ? [input.community[3][i], input.community[3][i + 1]] : [0, 0];
+	return n >= MIN_OLDER && yes / n >= GOOD_FROM
+		? { level: 'info', why: `You use an older Proton. It works in ${yes} of ${n} reports`, counts: true }
+		: { level: 'warn', why };
 }
 
 /** How the person's own choice compares with the pick. */
@@ -172,14 +176,12 @@ function compare(target: Proton, chosen: Proton, input: Input): Difference {
 	const latest = input.latestStable ?? null;
 	if (target.family === 'ge') {
 		if (chosen.family !== 'stable') return { level: 'info', why: 'Reports favour GE-Proton' };
-		const older = chosen.version.length > 0 && (latest === null || chosen.version[0] < latest);
-		return older && olderWorksToo(input.community) ? { level: 'info', why: 'Reports favour GE-Proton' }
-			: { level: 'warn', why: 'GE-Proton works clearly more often in reports' };
+		return unlessOlderWorks('GE-Proton works clearly more often in reports', chosen, input);
 	}
 	if (target.family === 'experimental' || target.family === 'hotfix') {
 		// Both are ahead of Stable and neither has a number to go by.
 		if (chosen.family === 'experimental' || chosen.family === 'hotfix') return null;
-		return chosen.family === 'stable' ? { level: 'warn', why: 'Your Proton is older than the recommended one' } : COMMUNITY_BUILD;
+		return chosen.family === 'stable' ? unlessOlderWorks('Your Proton is older than the recommended one', chosen, input) : COMMUNITY_BUILD;
 	}
 
 	// A stable target: Valve's numbered pick, or whatever stable is newest today.
@@ -192,7 +194,7 @@ function compare(target: Proton, chosen: Proton, input: Input): Difference {
 	}
 	const order = compareAge(chosen, numbered ? target : { family: 'stable', version: [latest as number] });
 	if (order < 0) {
-		return { level: 'warn', why: numbered ? 'Your Proton is older than the recommended one' : `Your Proton is older than today’s Stable (${latest})` };
+		return unlessOlderWorks(numbered ? 'Your Proton is older than the recommended one' : `Your Proton is older than today’s Stable (${latest})`, chosen, input);
 	}
 	if (chosen.family !== 'stable') return COMMUNITY_BUILD;
 	return order > 0 ? { level: 'info', why: 'Your Proton is newer than the recommended one' } : null;
@@ -208,11 +210,11 @@ export function recommend(input: Input): Hint {
 	const slow = p.runs && input.community ? slowdowns(input.community, input.gpu) : null;
 	const isSlow = slow !== null && slow.share >= SLOW_FROM;
 	if (slow && isSlow) tooltip.push(slow.line);
-	if (p.counts || isSlow) tooltip.push(sourceLine(input.through));
-
 	const chosen = input.selected?.byUser ? parseTool(input.selected.tool) : null;
 	const comparable = chosen && chosen.family !== 'custom' && chosen.family !== 'native';
 	const diff = p.proton && comparable && !input.muted ? compare(p.proton, chosen, input) : null;
+	if (p.counts || isSlow || diff?.counts) tooltip.push(sourceLine(input.community, input.through));
+
 	if (diff && chosen) {
 		tooltip.unshift(diff.why);
 		// The row has no room for a second note, so slowdowns stay in the tooltip here.

@@ -331,7 +331,7 @@ require("millennium").assets.read = function() return nil end
 local missing, why = reports.game(1091500)
 eq("no data file gives no row", missing, nil)
 eq("no data file says why", why, "report data not readable")
-require("millennium").assets.read = function() return '{"v":3,"through":"2026-11-02","games":{"1091500":["d","",[],[]]}}' end
+require("millennium").assets.read = function() return '{"v":4,"through":"2026-11-02","games":{"1091500":["d","",365,[],[]]}}' end
 missing, why = reports.game(1091500)
 eq("a later format gives no row", missing, nil)
 eq("a later format says why", why, "report data has an unknown format")
@@ -341,7 +341,7 @@ local rows, bad = 0, 0
 for id in f:read("*a"):gmatch('"(%d+)":%[') do
     rows = rows + 1
     local row = reports.game(tonumber(id))
-    if not row or not row.text:match('^%["[?xdgenm]","%l*",%[[%d,]+%],%[[%d,]+%]%]$') then bad = bad + 1 end
+    if not row or not row.text:match('^%["[?xdgenm]","%l*",%d+,%[[%d,]+%],%[[%d,]+%]%]$') then bad = bad + 1 end
 end
 f:close()
 eq("every row can be cut out", bad, 0)

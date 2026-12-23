@@ -22,15 +22,17 @@ import time
 from collections import defaultdict
 
 # Raise this when a row changes shape. backend/reports.lua refuses a number it doesn't know.
-FORMAT = 2
+FORMAT = 3
 SOURCE = "ProtonDB reports, https://github.com/bdefore/protondb-data"
 LICENSE = "ODbL 1.0, http://opendatacommons.org/licenses/odbl/1.0/"
 WINDOW_DAYS = 365
+RECENT_DAYS = 60   # these win over the year when they clearly say something else
 OPTIONS = ("official", "experimental", "ge", "native", "older")
 MIN_LISTED = 3     # fewer reports than this: the game is left out of the file
 MIN_REPORTS = 10   # needed before anything is said about a game or an option
 MIN_GAP = 0.20     # how much better another option must be than the default
 ALPHA = 0.05
+RECENT_ALPHA = 0.01
 BROKEN_BELOW = 0.40
 GOOD_FROM = 0.80
 
@@ -179,37 +181,58 @@ def summarise(reports, until=None):
     if not good or bad > MAX_BAD * len(reports):
         raise SystemExit(f"{bad} of {len(reports)} reports can't be read, the export may have changed")
     newest = max(row[1] for row in good)
-    cutoff = newest - WINDOW_DAYS * DAY
-    counts = defaultdict(lambda: {o: [0, 0] for o in OPTIONS})
-    unnamed = defaultdict(int)
-    slow = defaultdict(lambda: {k: [0, 0] for k in ("amd", "nvidia", "all")})
-    for appid, when, variant, works, brand, faults in good:
-        if when < cutoff or appid is None:
+    in_window = [row for row in good if row[0] is not None and row[1] >= newest - WINDOW_DAYS * DAY]
+    year = tally(in_window)
+    recent = tally(row for row in in_window if row[1] >= newest - RECENT_DAYS * DAY)
+    games = {}
+    for appid in sorted(year, key=int):
+        t, days = year[appid], WINDOW_DAYS
+        if sum(v[0] for v in t["counts"].values()) + t["unnamed"] < MIN_LISTED:
             continue
+        if appid in recent and recent_wins(recent[appid]["counts"], t["counts"]):
+            t, days = recent[appid], RECENT_DAYS
+        games[appid] = [
+            verdict(t["counts"]),
+            worse_than_default(t["counts"]),
+            days,
+            [n for o in OPTIONS for n in t["counts"][o]] + [t["unnamed"]],
+            [n for k in ("amd", "nvidia", "all") for n in t["slow"][k]],
+        ]
+    return {"v": FORMAT, "through": time.strftime("%Y-%m-%d", time.gmtime(newest)), "games": games}
+
+
+def tally(rows):
+    """What the reports say about each game: [reports, positive] per option, and the slowdown answers."""
+    games = defaultdict(lambda: {"counts": {o: [0, 0] for o in OPTIONS}, "unnamed": 0,
+                                 "slow": {k: [0, 0] for k in ("amd", "nvidia", "all")}})
+    for appid, _, variant, works, brand, faults in rows:
+        game = games[appid]
         if variant in OPTIONS:
-            c = counts[appid][variant]
-            c[0] += 1
-            c[1] += works
+            game["counts"][variant][0] += 1
+            game["counts"][variant][1] += works
         else:
-            counts[appid]  # listed, though this report doesn't say which Proton it is about
-            unnamed[appid] += 1
+            game["unnamed"] += 1  # this report doesn't say which Proton it is about
         # The slowdown note is for desktops, so Steam Deck reports stay out.
         if faults and brand != "deck":
             for key in {brand, "all"} & {"amd", "nvidia", "all"}:
-                slow[appid][key][0] += faults == "yes"
-                slow[appid][key][1] += 1
-    games = {}
-    for appid in sorted(counts, key=int):
-        c = counts[appid]
-        if sum(v[0] for v in c.values()) + unnamed[appid] < MIN_LISTED:
-            continue
-        games[appid] = [
-            verdict(c),
-            worse_than_default(c),
-            [n for o in OPTIONS for n in c[o]] + [unnamed[appid]],
-            [n for k in ("amd", "nvidia", "all") for n in slow[appid][k]],
-        ]
-    return {"v": FORMAT, "through": time.strftime("%Y-%m-%d", time.gmtime(newest)), "games": games}
+                game["slow"][key][0] += faults == "yes"
+                game["slow"][key][1] += 1
+    return games
+
+
+def recent_wins(recent, year):
+    """True when a game works clearly better or worse lately than in the rest of the year."""
+    def total(c):
+        return sum(v[0] for v in c.values()), sum(v[1] for v in c.values())
+
+    (n, good), (all_n, all_good) = total(recent), total(year)
+    m, before = all_n - n, all_good - good
+    if n < MIN_REPORTS or m < MIN_REPORTS:
+        return False
+    if abs(good / n - before / m) < MIN_GAP or fisher(good, n, before, m) >= RECENT_ALPHA:
+        return False
+    # Two months can be too short to compare options. That is no reason to drop a pick the year supports.
+    return not (verdict(year) in "ge" and verdict(recent) in "m?")
 
 
 def check(new, old=None):
@@ -236,9 +259,9 @@ def check(new, old=None):
         if abs(now[letter] / all_now - before[letter] / all_before) > MAX_VERDICT_SHIFT:
             raise SystemExit(f"games with verdict {letter} went from {before[letter]} of {all_before} "
                              f"to {now[letter]} of {all_now}, refusing to replace the data")
-    compare("answers about slowdowns", sum(r[3][5] for r in new["games"].values()),
-            sum(r[3][5] for r in old["games"].values()), MAX_SLOW_CHANGE)
-    if not sum(r[3][4] for r in new["games"].values()):
+    compare("answers about slowdowns", sum(r[-1][5] for r in new["games"].values()),
+            sum(r[-1][5] for r in old["games"].values()), MAX_SLOW_CHANGE)
+    if not sum(r[-1][4] for r in new["games"].values()):
         raise SystemExit("nobody reports slowdowns, refusing to replace the data")
 
 

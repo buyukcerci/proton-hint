@@ -11,18 +11,22 @@ proton-hint is a [Millennium](https://steambrew.app) plugin for the desktop Stea
 1. **Valve's pick**, when Valve ties the game to a Proton, or rates the game as working and names a Proton for it.
 2. **Native**, when Steam runs the game's own Linux version.
 3. **ProtonDB reports** otherwise. Another Proton is only recommended when it and the default both have at least 10 reports, it does at least 20 points better, and chance doesn't explain the gap.
-4. If no other Proton stands out, the default is fine when it works in at least 80% of its reports. A game that works in less than 40% of all reports is shown as not working.
+4. If no other Proton stands out, the default is fine when it works in at least 80% of its reports. A game that works in less than 40% of all reports is shown as mostly not working.
 5. When reports are few or split, it says so instead of guessing.
 
-Reports count for 12 months, up to the date in the tooltip. About one in seven doesn't say which Proton it is about. Those are counted, but not used for the recommendation, so ProtonDB can show more reports than the plugin compares.
+Reports count for 12 months, up to the date in the tooltip. When a game's last 60 days are clearly better or worse than the months before (at least 10 reports on each side, 20 points apart, and less than a 1% chance of that being luck), only those 60 days count. The one exception: a recommended Proton stays when two months of reports are too few to compare it with the default.
+
+With a pick from Valve, the tooltip also says how many reports call the game working. That never changes the pick.
+
+About one in seven doesn't say which Proton it is about. Those are counted, but not used for the recommendation, so ProtonDB can show more reports than the plugin compares.
 
 Slowdowns people report are shown as a note, using reports from your own GPU brand when there are enough. They never change the recommendation. Steam Deck reports count for the recommendation, but not for this note.
 
-**Planned:** a warning when you picked a Proton for a game yourself and it is older than the recommended one, or clearly worse in reports.
+**Planned:** a warning when you picked a Proton for a game yourself and it is older than the recommended one, or clearly worse in reports. An older Proton that works in at least 80% of its reports, with 5 or more of them, gets a remark instead.
 
 ## What it can't do
 
-- Steam's row holds one line. In a narrow window the text is shortened, and when there is no room for the icon either, the entry isn't visible.
+- Steam's row holds one line. In a narrow window the text is shortened, and when there is no room for the icon either, the entry is hidden.
 - Offline, Steam leaves this row empty, so the entry is missing too.
 - If the entry disappears from every game after a Steam update, Millennium probably needs an update for that Steam version. Its log then has a line that starts with `proton-hint:`.
 

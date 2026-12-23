@@ -78,9 +78,9 @@ def test_fisher_known_value():
     assert abs(b.fisher(3, 4, 1, 4) - 0.4857142857) < 1e-9
 
 
-def report(appid="10", gpu="AMD Radeon RX 7800 XT", pf="no", variant="official", ts=1_000_000_000):
+def report(appid="10", gpu="AMD Radeon RX 7800 XT", pf="no", variant="official", ts=1_000_000_000, works=True):
     return {"app": {"steam": {"appId": appid}}, "timestamp": ts, "systemInfo": {"gpu": gpu},
-            "responses": {"variant": variant, "verdict": "yes", "performanceFaults": pf}}
+            "responses": {"variant": variant, "verdict": "yes" if works else "no", "performanceFaults": pf}}
 
 
 def test_summarise_splits_brands_and_drops_deck_and_old_reports():
@@ -89,14 +89,50 @@ def test_summarise_splits_brands_and_drops_deck_and_old_reports():
                report(ts=1_000_000_000 - 366 * 86400), report(appid="None"), report(appid="20")]
     s = b.summarise(reports)
     assert list(s["games"]) == ["10"]
-    v, worse, counts, slow = s["games"]["10"]
-    assert (v, worse, counts) == ("?", "", [4, 4] + [0] * 9)
+    v, worse, days, counts, slow = s["games"]["10"]
+    assert (v, worse, days, counts) == ("?", "", 365, [4, 4] + [0] * 9)
     assert slow == [1, 1, 0, 1, 1, 3]
 
 
 def test_reports_that_name_no_known_proton_are_counted_but_not_judged():
     s = b.summarise([report(), report(variant="notListed"), report(variant=None)])
-    assert s["games"]["10"] == ["?", "", [1, 1] + [0] * 8 + [2], [0, 3, 0, 0, 0, 3]]
+    assert s["games"]["10"] == ["?", "", 365, [1, 1] + [0] * 8 + [2], [0, 3, 0, 0, 0, 3]]
+
+
+def game(recent, before):
+    """The row of a game with { option: (reports, positive) } in the last 60 days and in the months before."""
+    reports = []
+    for when, options in ((1_000_000_000, recent), (1_000_000_000 - 61 * b.DAY, before)):
+        for option, (n, good) in options.items():
+            reports += [report(variant=option, ts=when, works=i < good) for i in range(n)]
+    return b.summarise(reports + [report(appid="20")])["games"]["10"]
+
+
+def test_the_last_two_months_win_when_they_clearly_differ():
+    # FOR HONOR in the November 2026 export: it stopped working in September
+    row = game({"official": (16, 1), "experimental": (2, 1), "ge": (2, 0)}, {"official": (35, 33)})
+    assert row[:4] == ["x", "", 60, [16, 1, 2, 1, 2, 0, 0, 0, 0, 0, 0]]
+    assert row[4][5] == 20
+    # And the other way round: repaired
+    assert game({"official": (15, 15)}, {"official": (40, 5)})[:3] == ["d", "", 60]
+
+
+@pytest.mark.parametrize("recent, before, verdict", [
+    ({"official": (9, 0)}, {"official": (40, 39)}, "m"),     # too few lately
+    ({"official": (20, 15)}, {"official": (40, 36)}, "d"),   # too small a gap
+    ({"official": (10, 6)}, {"official": (20, 19)}, "d"),    # chance explains it
+    ({"official": (12, 2)}, {"official": (9, 9)}, "m"),      # hardly anything to compare with
+])
+def test_otherwise_the_year_counts(recent, before, verdict):
+    assert game(recent, before)[::2][:2] == [verdict, 365]
+
+
+def test_a_pick_survives_two_months_that_are_too_short_to_compare():
+    # skate. in the November 2026 export: Experimental works, only four recent reports are about the default
+    row = game({"official": (4, 1), "experimental": (10, 10), "ge": (4, 2)}, {"official": (11, 0), "experimental": (3, 0), "ge": (1, 0)})
+    assert row[:3] == ["e", "", 365]
+    row = game({"experimental": (12, 12)}, {"official": (15, 1), "experimental": (12, 8)})
+    assert row[:3] == ["e", "", 365]
 
 
 BAD = [{}, None, {**report(), "app": None}, {**report(), "responses": None}, {**report(), "timestamp": None},
@@ -126,7 +162,7 @@ def test_a_report_from_the_future_does_not_move_the_window():
 def summary(games=2000, through="2026-11-02"):
     """80% fine, 15% mixed, 5% not working, as in the real data."""
     letters = ["d"] * 16 + ["m"] * 3 + ["x"]
-    return {"through": through, "games": {str(i): [letters[i % 20], "", [10, 9] + [0] * 9, [0, 0, 0, 0, 1, 10]]
+    return {"through": through, "games": {str(i): [letters[i % 20], "", 365, [10, 9] + [0] * 9, [0, 0, 0, 0, 1, 10]]
                                           for i in range(1, games + 1)}}
 
 
@@ -148,8 +184,8 @@ def broken(change):
     (summary(through="2026-10-01"), "before"),
     (broken(lambda i, row: row.__setitem__(0, "x")), "verdict e|verdict d"),
     (broken(lambda i, row: i % 2 and row.__setitem__(0, "?")), "games with a verdict"),
-    (broken(lambda i, row: row.__setitem__(3, [0] * 6)), "answers about slowdowns"),
-    (broken(lambda i, row: row.__setitem__(3, [0, 0, 0, 0, 0, 10])), "nobody reports slowdowns"),
+    (broken(lambda i, row: row.__setitem__(4, [0] * 6)), "answers about slowdowns"),
+    (broken(lambda i, row: row.__setitem__(4, [0, 0, 0, 0, 0, 10])), "nobody reports slowdowns"),
 ])
 def test_check_refuses_a_broken_export(new, why):
     with pytest.raises(SystemExit, match=why):
@@ -195,8 +231,8 @@ def test_the_data_in_the_repository_is_whole():
     s = json.loads((Path(__file__).parent.parent / "data" / "summary.json").read_text())
     assert s["v"] == b.FORMAT
     b.check(s)
-    for verdict, worse, counts, slow in s["games"].values():
-        assert verdict in "?xdgenm" and set(worse) <= set("ge")
+    for verdict, worse, days, counts, slow in s["games"].values():
+        assert verdict in "?xdgenm" and set(worse) <= set("ge") and days in (365, 60)
         assert (len(counts), len(slow)) == (len(b.OPTIONS) * 2 + 1, 6)
         assert all(yes <= n for n, yes in zip(counts[0:10:2], counts[1:10:2]))
         assert all(yes <= n for yes, n in zip(slow[::2], slow[1::2]))

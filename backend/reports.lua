@@ -8,7 +8,7 @@ local M = {}
 local data
 
 --- The row format we know. data/build_summary.py raises it when a row changes shape.
-local FORMAT = 2
+local FORMAT = 3
 
 --- Date of the newest report, once a game has been looked up.
 M.through = nil
