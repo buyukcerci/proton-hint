@@ -48,7 +48,7 @@ python3 data/build_summary.py reports_nov1_2026.tar.gz data/summary.json
 
 ## Development
 
-You need [Bun](https://bun.sh), LuaJIT, Python 3 and pytest. On Arch and CachyOS: `sudo pacman -S bun luajit python-pytest`.
+You need [Bun](https://bun.sh), LuaJIT, Python 3 and pytest. On Arch and CachyOS, `sudo pacman -S luajit python-pytest` installs the last three.
 
 ```sh
 bun install
