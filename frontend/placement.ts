@@ -41,6 +41,18 @@ export function place(host: Element, section: Element, classes: RowClasses): voi
 }
 
 /**
+ * Hides our entry when it dropped to the row's second line, which Steam cuts off. It keeps
+ * its place, so it comes back when there is room, but can't be reached with Tab: that would
+ * scroll the row to it and push Steam's own entries out of sight.
+ */
+export function hideIfCutOff(host: HTMLElement, section: Element, classes: RowClasses): void {
+	const entry = host.firstElementChild?.getBoundingClientRect();
+	const shown = ((classes.StatusAndStats && section.closest(byClass(classes.StatusAndStats))) || section).getBoundingClientRect();
+	const cutOff = entry !== undefined && entry.top + entry.height / 2 > shown.bottom;
+	host.style.visibility = cutOff ? 'hidden' : '';
+}
+
+/**
  * The rows to fill. Steam draws two play bars on a game page: the one people see, and
  * a bar at the top that shows the game's name once the page is scrolled. The second
  * has the same row in it, invisible but still under the mouse, so it is left alone.

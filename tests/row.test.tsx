@@ -30,7 +30,7 @@ const open = (path: string) => { steam.MainWindowBrowserManager = { m_lastLocati
 const throughMillennium = (reply: string): unknown => { try { return JSON.parse(reply); } catch { return reply; } };
 const get_game = mock(async (appId: number) => throughMillennium(JSON.stringify(appId === 10
 	? { valve: { tool: 'proton_experimental', category: 2, tested: 1796083200 }, gpu: 'amd', timing: '1.0 ms' }
-	: { community: ['d', '', [20, 19, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]], gpu: 'none' })));
+	: { community: ['d', '', 365, [20, 19, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]], gpu: 'none' })));
 const unregister = mock(() => {});
 let tool = { strCompatToolName: 'proton_10', strCompatToolDisplayName: 'Proton 10.0-4', nCompatToolPriority: 250 };
 const PROTON_10 = tool;
@@ -109,6 +109,35 @@ test('takes the width that is left instead of wrapping', async () => {
 	expect(entry.style.maxWidth).toBe('max-content');
 	expect(entry.querySelector('.gsif')).not.toBeNull();
 	for (const line of Array.from(entry.querySelectorAll<HTMLElement>('.pbl, .pbd'))) expect(line.style.textOverflow).toBe('ellipsis');
+});
+
+test('hides when even the icon drops to the cut-off second line, and comes back', async () => {
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	let narrow = true;
+	let resized: () => void = () => {};
+	const disconnect = mock(() => {});
+	const box = (top: number) => ({ top, bottom: top + 46, height: 46 }) as DOMRect;
+	const rect = spyOn(page.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: unknown) {
+		return box((this as HTMLElement).classList.contains('proton-hint') && narrow ? 48 : 0) as never;
+	});
+	const real = page.ResizeObserver;
+	Object.assign(page, { ResizeObserver: class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect = disconnect; } });
+	stop = watchRow(doc);
+	await settle();
+	doc.body.append(doc.createElement('p'));
+	await settle();
+	const host = doc.querySelector('.proton-hint')!.parentElement!;
+	expect(host.style.visibility).toBe('hidden');
+	narrow = false;
+	resized();
+	expect(host.style.visibility).toBe('');
+	narrow = true;
+	resized();
+	expect(host.style.visibility).toBe('hidden');
+	stop();
+	expect(disconnect).toHaveBeenCalledTimes(1);
+	rect.mockRestore();
+	Object.assign(page, { ResizeObserver: real });
 });
 
 test('leaves the pages of Proton and other tools alone', async () => {

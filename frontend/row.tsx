@@ -1,11 +1,13 @@
 import { Entry } from './entry';
-import { place, sectionsIn } from './placement';
+import { hideIfCutOff, place, sectionsIn } from './placement';
 import { createRoot, isTool, openGame, rowClasses, type Root } from './steam';
 
 interface Mounted {
 	host: HTMLElement;
 	root: Root;
 	appId: number;
+	/** Tells when the row gets wider or narrower. */
+	width?: ResizeObserver;
 }
 
 const SETTLE_MS = 150;
@@ -23,6 +25,7 @@ export function watchRow(doc: Document): () => void {
 	const unmount = (section: Element) => {
 		const entry = mounted.get(section);
 		mounted.delete(section);
+		entry?.width?.disconnect();
 		entry?.root.unmount();
 		entry?.host.remove();
 	};
@@ -46,10 +49,14 @@ export function watchRow(doc: Document): () => void {
 				const root = createRoot(host);
 				if (!root || appId === null) continue;
 				root.render(<Entry appId={appId} classes={classes} />);
-				entry = { host, root, appId };
+				const Observer = (doc.defaultView as (Window & typeof globalThis) | null)?.ResizeObserver;
+				const width = Observer && new Observer(() => hideIfCutOff(host, section, classes));
+				width?.observe(section);
+				entry = { host, root, appId, width };
 				mounted.set(section, entry);
 			}
 			place(entry.host, section, classes);
+			hideIfCutOff(entry.host, section, classes);
 		}
 	};
 

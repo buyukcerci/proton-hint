@@ -38,7 +38,8 @@ export const Icon = () => (
 /**
  * The row wraps and Steam cuts off its second line, so an entry that doesn't fit is gone
  * altogether. Ours therefore starts at the width of its icon, grows to what the text
- * needs and shortens the text when there is less.
+ * needs and shortens the text when there is less. Without room for the icon it is hidden,
+ * see hideIfCutOff.
  */
 const ICON_WIDTH = 58;
 const FITS: CSSProperties = { flex: `1 1 ${ICON_WIDTH}px`, minWidth: 0, maxWidth: 'max-content' };
