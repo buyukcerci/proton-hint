@@ -49,6 +49,7 @@ describe('what the section says', () => {
 		expect(half.tooltip).toContain('Valve’s pick couldn’t be read');
 		expect(recommend({ valve: { tool: 'proton-stable' }, failed: { reports: true } }))
 			.toMatchObject({ text: 'Stable', tooltip: ['Valve’s pick for this game', 'Reports couldn’t be read'] });
+		expect(recommend({ valve: { tool: 'proton-stable' }, failed: { valve: true } }).tooltip).toEqual(['Valve’s pick for this game', 'Part of Valve’s data couldn’t be read']);
 	});
 	test('a pick we can’t read is shown as Valve wrote it', () => {
 		const hint = recommend({ valve: { tool: 'proton-next' }, community: CYBERPUNK, selected: mine('proton_8'), latestStable: 11 });
@@ -71,10 +72,12 @@ describe('what the section says', () => {
 	test('says how many reports there are when they can’t be compared', () => {
 		// F1 25
 		expect(recommend({ community: row('?', '', [5, 0, 0, 0, 4, 1, 0, 0, 0, 0, 25]) }).tooltip[0]).toBe('Only 9 of 34 reports name a Proton we can compare');
-		expect(recommend({ community: row('?', '', [5, 0]) }).tooltip[0]).toBe('5 reports');
+		expect(recommend({ community: row('?', '', [5, 0]) }).tooltip[0]).toBe('Only 5 reports');
+		expect(recommend({ community: row('?', '', [8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 1]) }).tooltip[0]).toBe('Only 9 reports');
 		expect(recommend({ community: null }).tooltip[0]).toBe('Fewer than 3 reports');
 		// AKIBA'S TRIP: enough reports, none on the default
-		expect(recommend({ community: row('?', '', [0, 0, 0, 0, 13, 13]) }).tooltip).toContain('GE-Proton: works in 13 of 13 reports');
+		expect(recommend({ community: row('?', '', [0, 0, 0, 0, 13, 13, 0, 0, 0, 0, 2]) }).tooltip)
+			.toEqual(['No reports on Stable to compare with', 'GE-Proton: works in 13 of 13 reports', 'ProtonDB reports']);
 	});
 	test('puts the reports beside Valve’s pick without changing it', () => {
 		const broken = row('x', '', [135, 4, 146, 12, 34, 4, 0, 0, 1, 0]);

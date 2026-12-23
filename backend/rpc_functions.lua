@@ -51,7 +51,7 @@ function get_game(appid)
         .. (list_err and ", Valve's list: " .. list_err or "") .. (reports_err and ", " .. reports_err or ""))
     return json.encode({
         valve = valve,
-        valveError = err,
+        valveError = err or list_err,
         listed = listed,
         community = community,
         through = community and reports.through or nil,

@@ -121,7 +121,7 @@ local function shard(games)
     end
     index = table.concat(index)
     local list, n = strings()
-    return table.concat({ le(0x0756442A, 4), le(1, 4), le(0, 4), le(256, 4), le(#games, 4), le(#index, 4),
+    return table.concat({ le(0x0756442A, 4), le(1, 4), le(appinfo.shard_of(games[1][1]), 4), le(256, 4), le(#games, 4), le(#index, 4),
         le(n, 4), le(#list, 4), le(#data, 4), le(0, 4), le(0, 4), index, list, data })
 end
 
@@ -256,16 +256,30 @@ end
 eq("first of two writes in one second", in_the_same_second(2), 2)
 eq("second of two writes in one second", in_the_same_second(3), 3)
 
--- Steam overwriting a piece: the new file up to some byte, the old one after it. A wrong or missing pick
--- without an error would stay on screen, so every byte is tried.
-local OLD = { { GAME, app(GAME, "proton_experimental", 2, 1796083200) }, { 2950790, app(2950790, "proton-stable", 3, 1) } }
-local NEW = { { 2950790, app(2950790, "proton_10", 3, 1) }, { GAME, app(GAME, "proton_experimental", 2, 1796083200) }, { 77, app(77, "native", 1, 2) } }
-local old_file, new_file = shard(OLD), shard(NEW)
-local silent = 0
+-- Steam overwriting a piece: the new file up to some byte, the old one after it. One game
+-- changed and the order is another, so a record can look whole and be too short or too long,
+-- and an index can lose an app. A wrong or missing pick without an error would stay on screen.
+local neighbours = {}
+for id = 1, 2000000 do
+    if #neighbours == 6 then break end
+    if appinfo.shard_of(id) == appinfo.shard_of(GAME) then neighbours[#neighbours + 1] = id end
+end
+local TOOLS = { "proton-stable", "proton_9", "native", "proton-10.0-3", "proton_experimental", "proton-11.0-2RC" }
+local before, after = {}, {}
+for i, id in ipairs(neighbours) do
+    before[i] = { id, app(id, TOOLS[i], i % 3 + 1, 1700000000 + i) }
+    after[#neighbours + 1 - i] = before[i]
+end
+after[2] = { after[2][1], app(after[2][1], "proton-9.0-4", 3, 1796083200) }
+local old_file, new_file, silent = shard(before), shard(after), 0
 for cut = 0, #new_file do
     write(shard_name(GAME), new_file:sub(1, cut) .. old_file:sub(cut + 1))
-    local pick, why = valve_pick(GAME)
-    if not why and (not pick or pick.tool ~= "proton_experimental" or pick.category ~= 2) then silent = silent + 1 end
+    for i, id in ipairs(neighbours) do
+        local pick, why = valve_pick(id)
+        local right = pick and (pick.tool == TOOLS[i] and pick.category == i % 3 + 1
+            or id == after[2][1] and pick.tool == "proton-9.0-4" and pick.category == 3)
+        if not why and not right then silent = silent + 1 end
+    end
 end
 eq("half-written pieces give no wrong pick in silence", silent, 0)
 
@@ -358,7 +372,7 @@ package.preload.fs = function()
         is_file = function(path) return disk.stamp(path) ~= nil end,
         is_directory = disk.is_folder,
         last_write_time = function(path) return select(2, disk.stamp(path)) end,
-        file_size = function() return writes end,
+        file_size = function() return disk.size or writes end,
         list = function() return { { name = "card0" }, { name = "version" } } end,
     }
 end
@@ -389,6 +403,24 @@ for _, layout in ipairs({ "v40", "v41", "pieces" }) do
     ask(999999937)
     eq("unknown game, " .. layout, sent.valve or sent.listed or sent.community or sent.valveError or sent.reportsError, nil)
 end
+
+-- Valve's list half written, then whole in the same second and with the same header: the
+-- frontend must hear about the first and get the list on its next look.
+local list_file = shard({ MANIFESTS })
+local real_stamp = disk.stamp
+disk.stamp = function(path) if real_stamp(path) then return "same", 1 end end
+disk.size = 1
+write(shard_name(MANIFESTS[1]), list_file:sub(1, -20) .. ("\0"):rep(19))
+ask(1091500)
+eq("unreadable list is reported", type(sent.valveError), "string")
+eq("unreadable list gives no tool", sent.listed, nil)
+eq("unreadable list leaves the game's own pick", sent.valve and sent.valve.tool, "proton_experimental")
+write(shard_name(MANIFESTS[1]), list_file)
+ask(1091500)
+eq("the list is read on the next look", sent.listed, "proton_9")
+eq("and the error is gone", sent.valveError, nil)
+disk.stamp, disk.size = real_stamp, nil
+
 os.execute("rm -rf " .. tmp .. "/appcache/*")
 ask(1091500)
 eq("answer without Steam's records", sent.valveError, "app records not found")

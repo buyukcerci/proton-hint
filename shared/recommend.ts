@@ -139,10 +139,11 @@ function pick(input: Input): Pick {
 		case 'n':
 			return { text: NATIVE, why: [summary], proton: null, runs: true, counts: true };
 		default: {
+			const all = total + unnamed;
 			const why = !game ? ['Fewer than 3 reports']
-				: [unnamed ? `Only ${total} of ${total + unnamed} reports name a Proton we can compare` : `${total} reports`];
-			// Enough reports, but none on the default: say what they are about.
-			if (game && total >= MIN_ANSWERS) why.push(...optionLines(game));
+				: all < MIN_ANSWERS ? [`Only ${all} reports`]
+				: total < MIN_ANSWERS ? [`Only ${total} of ${all} reports name a Proton we can compare`]
+				: ['No reports on Stable to compare with', ...optionLines(game)];
 			return { text: 'Not enough data', why, proton: null, runs: false, counts: true };
 		}
 	}
@@ -204,7 +205,8 @@ export function recommend(input: Input): Hint {
 	const p = pick(input);
 	const tooltip = [...p.why];
 	const checked = Boolean(input.valve || input.native || input.community);
-	if (checked && input.failed?.valve) tooltip.push('Valve’s pick couldn’t be read');
+	// Valve's data has two parts, so a pick from one can stand beside an error in the other.
+	if (checked && input.failed?.valve) tooltip.push(input.valve ? 'Part of Valve’s data couldn’t be read' : 'Valve’s pick couldn’t be read');
 	if (checked && input.failed?.reports) tooltip.push('Reports couldn’t be read');
 
 	const slow = p.runs && input.community ? slowdowns(input.community, input.gpu) : null;

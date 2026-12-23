@@ -192,6 +192,7 @@ end
 local function open_shard(f, ids)
     f:seek("set", 0)
     local header = read(f, V42_HEADER)
+    local number = u32(header, 9)
     local apps, index_size = u32(header, 17), u32(header, 21)
     local strings, strings_size = u32(header, 25), u32(header, 29)
     local index = read(f, index_size)
@@ -199,10 +200,12 @@ local function open_shard(f, ids)
     local data = V42_HEADER + index_size + strings_size
     local records, pos = {}, 1
     for _ = 1, apps do
-        records[u32(index, pos)] = { data + u32(index, pos + 4), u32(index, pos + 8) }
+        local id = u32(index, pos)
+        -- In a half-written index an id can be cut in two or appear twice, and then another is missing.
+        if records[id] or M.shard_of(id) ~= number then error("index is damaged", 0) end
+        records[id] = { data + u32(index, pos + 4), u32(index, pos + 8) }
         pos = pos + 16 + u32(index, pos + 12)
     end
-    if pos ~= index_size + 1 then error("index has the wrong length", 0) end
     return { records = records, numbers = wanted_numbers(names, strings, records[MANIFESTS] and ids), skip = HASH }
 end
 
@@ -304,8 +307,9 @@ local function with_file(steam, appid, disk, kept, use)
         return use(f, opened)
     end)
     f:close()
-    -- Steam may be halfway through writing the file. Forget it and try next time.
-    files[path] = ok and opened or nil
+    -- Steam may be halfway through writing the file. Forget it and try next time,
+    -- also when only Valve's list in it could not be read.
+    files[path] = ok and not opened.list_err and opened or nil
     if not ok then return nil, tostring(result), source end
     return result, nil, source
 end
