@@ -3,9 +3,12 @@ export type Family = 'stable' | 'experimental' | 'hotfix' | 'ge' | 'native' | 'c
 
 export interface Proton {
 	family: Family;
-	/** Version as numbers, [10, 34] for GE-Proton10-34. Empty when the name carries none. */
+	/** Version as numbers, [10, 0, 3] for proton-10.0-3 and [10, 34] for GE-Proton10-34. Empty when the name carries none. */
 	version: number[];
 }
+
+/** After the number: proton-10.0-3, also as proton-10.0-3RC, proton-8.0-4c or proton-11.0-beta. */
+const STABLE = /^proton[-_ ]v?(\d{1,2})(?:\.(\d+))?(?:-(\d+)(?:-?(?:rc|beta)\d*|[a-z])?|-(?:rc|beta)\d*)?$/;
 
 /**
  * Reads Steam's internal tool names (proton_9, proton_63, proton_experimental),
@@ -21,13 +24,16 @@ export function parseTool(name: string): Proton {
 
 	const ge = n.match(/^ge-proton(\d+)-(\d+)/);
 	if (ge) return { family: 'ge', version: [Number(ge[1]), Number(ge[2])] };
+	// ProtonPlus installs a GE-Proton that updates itself under this name.
+	if (n === 'proton-ge latest') return { family: 'ge', version: [] };
 
 	// Steam writes 6.3 and 5.13 as proton_63 and proton_513, but 10 as proton_10.
 	const old = n.match(/^proton_(\d)(\d{1,2})$/);
 	if (old && Number(old[1]) >= 3) return { family: 'stable', version: [Number(old[1]), Number(old[2])] };
-	const stable = n.match(/^proton[-_ ]v?(\d{1,2})(?:\.(\d+))?(?:-(\d+))?$/);
+	const stable = n.match(STABLE);
 	if (stable) {
-		return { family: 'stable', version: stable.slice(1).filter(p => p !== undefined).map(Number) };
+		const [, major, minor = '0', build] = stable;
+		return { family: 'stable', version: [major, minor, ...(build ? [build] : [])].map(Number) };
 	}
 	return { family: 'custom', version: [] };
 }
@@ -50,4 +56,12 @@ export function compareVersions(a: number[], b: number[]): number {
 		if (a[i] !== b[i]) return a[i] - b[i];
 	}
 	return 0;
+}
+
+/**
+ * Negative when a is older. Only the first number means the same everywhere: the
+ * 34 in GE-Proton10-34 counts GE's builds, the 0 in 10.0 is Valve's minor version.
+ */
+export function compareAge(a: Proton, b: Proton): number {
+	return a.family === b.family ? compareVersions(a.version, b.version) : compareVersions(a.version.slice(0, 1), b.version.slice(0, 1));
 }
