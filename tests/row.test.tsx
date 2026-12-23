@@ -302,8 +302,13 @@ test('lets go of a window that closes', async () => {
 	inside.body.append(inside.createElement('p'));
 	await settle();
 	expect(inside.querySelector('.proton-hint')).toBeNull();
+	// The window is forgotten too: were it still on the list, it would not be filled again.
+	onWindow({ m_strName: 'SP Desktop_uid0', m_popup: window });
+	await settle();
+	expect(inside.querySelectorAll('.proton-hint').length).toBe(1);
 	onDismount();
-	expect(unregister).toHaveBeenCalledTimes(1);
+	expect(inside.querySelector('.proton-hint')).toBeNull();
+	expect(unregister).toHaveBeenCalledTimes(2);
 });
 
 test('a game nobody reported on says so', async () => {
