@@ -303,6 +303,64 @@ test('looks once more after a failed look, and only once', async () => {
 	expect(looks).toBe(2);
 }, 10_000);
 
+/** GitHub's answer comes when the test says so. */
+function slowGitHub() {
+	let answer: (response: Response) => void = () => {};
+	const fetched = spyOn(globalThis, 'fetch').mockImplementation((() => new Promise(resolve => { answer = resolve; })) as never);
+	return { fetched, answer: (text: string) => answer(new Response(text)) };
+}
+
+test('newer report data never holds up the page, and shows once it is there', async () => {
+	const { fetched, answer } = slowGitHub();
+	const save_reports = mock(async () => 'saved');
+	let looks = 0;
+	Object.assign(globalThis, { backend: { save_reports, get_game: async () => ({ listed: ++looks === 1 ? 'proton_9' : 'proton_10', askGitHub: looks === 1 }) } });
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	expect(doc.querySelector('.proton-hint')!.textContent).toContain('9.0');
+	expect(fetched).toHaveBeenCalledTimes(1);
+	expect(save_reports).not.toHaveBeenCalled();
+	answer('new data');
+	await settle();
+	expect(save_reports.mock.calls as unknown[]).toEqual([['new data', '']]);
+	expect(doc.querySelector('.proton-hint')!.textContent).toContain('10.0');
+	expect([looks, fetched.mock.calls.length]).toEqual([2, 1]);
+	fetched.mockRestore();
+});
+
+test('newer report data is kept when the page is left before it arrives', async () => {
+	const { fetched, answer } = slowGitHub();
+	const save_reports = mock(async () => 'saved');
+	const look = mock(async () => ({ askGitHub: true }));
+	Object.assign(globalThis, { backend: { save_reports, get_game: look } });
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	open('/library/home');
+	doc.body.append(doc.createElement('p'));
+	await settle();
+	answer('new data');
+	await settle();
+	expect(save_reports).toHaveBeenCalledTimes(1);
+	expect(look).toHaveBeenCalledTimes(1);
+	fetched.mockRestore();
+});
+
+test('GitHub is left alone unless the backend says it is time', async () => {
+	const { fetched } = slowGitHub();
+	for (const id of [10, 20]) {
+		open(`/library/app/${id}`);
+		doc.body.innerHTML = row(ACHIEVEMENTS);
+		stop = watchRow(doc);
+		await settle();
+		stop();
+	}
+	expect(get_game).toHaveBeenCalledTimes(2);
+	expect(fetched).not.toHaveBeenCalled();
+	fetched.mockRestore();
+});
+
 test('an answer the rule can’t read is a failed look, not a missing entry', async () => {
 	const warn = spyOn(console, 'warn').mockImplementation(() => {});
 	Object.assign(globalThis, { backend: { get_game: async () => ({ community: ['d', ''] }) } });

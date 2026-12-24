@@ -32,7 +32,7 @@ export default definePlugin(() => {
 		content: (
 			<div>
 				<div>Shows the recommended Proton on a game&rsquo;s library page.</div>
-				<div>Report data from ProtonDB, under the ODbL 1.0 licence.</div>
+				<div>Report data from ProtonDB, under the ODbL 1.0 licence. Once a week it is renewed from proton-hint&rsquo;s page on GitHub.</div>
 			</div>
 		),
 		// Millennium 3.8.0 never calls this. It reloads Steam's interface when a plugin is switched off.

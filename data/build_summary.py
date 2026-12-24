@@ -21,7 +21,8 @@ import tarfile
 import time
 from collections import defaultdict
 
-# Raise this when a row changes shape. backend/reports.lua refuses a number it doesn't know.
+# Raise this when a row changes shape. backend/reports.lua refuses a number it doesn't know, and a
+# row that isn't written as it expects. Installed plugins fetch this file, so they'd stop getting news.
 FORMAT = 3
 SOURCE = "ProtonDB reports, https://github.com/bdefore/protondb-data"
 LICENSE = "ODbL 1.0, http://opendatacommons.org/licenses/odbl/1.0/"

@@ -329,6 +329,17 @@ eq("amd beside nvidia in a laptop", computer(
 eq("amd beside an intel card with the screen", computer(
     { AMD, screens = { ["DP-1"] = "disconnected" } }, { INTEL, screens = { ["DP-1"] = "connected" } }), nil)
 
+-- Without a home folder there is no copy from GitHub, so all of this is about the package. The copy is in update.lua.
+os.getenv = function() return nil end
+package.preload.fs = function()
+    return {
+        is_file = function(path) return disk.stamp(path) ~= nil end,
+        is_directory = disk.is_folder,
+        last_write_time = function(path) return select(2, disk.stamp(path)) end,
+        file_size = function() return disk.size or writes end,
+        list = function() return { { name = "card0" }, { name = "version" } } end,
+    }
+end
 -- Rows are cut out of the real data file as text, so check every one of them.
 package.preload.millennium = function()
     return { assets = { read = function(path)
@@ -367,15 +378,6 @@ eq("date of the data", (reports.through or ""):match("^%d%d%d%d%-%d%d%-%d%d$") ~
 
 -- What the frontend calls, with stand-ins for Millennium's modules.
 local logged, sent = {}, nil
-package.preload.fs = function()
-    return {
-        is_file = function(path) return disk.stamp(path) ~= nil end,
-        is_directory = disk.is_folder,
-        last_write_time = function(path) return select(2, disk.stamp(path)) end,
-        file_size = function() return disk.size or writes end,
-        list = function() return { { name = "card0" }, { name = "version" } } end,
-    }
-end
 package.preload.utils = function() return { time_micro = function() return os.clock() * 1000000 end } end
 package.preload.logger = function() return { info = function(_, text) logged[#logged + 1] = text end } end
 require("json").encode = function(value) sent = value return "sent" end
@@ -399,6 +401,7 @@ for _, layout in ipairs({ "v40", "v41", "pieces" }) do
     eq("answer from Valve's list, " .. layout, sent.listed, "proton_9")
     eq("answer has the reports, " .. layout, sent.community ~= nil, true)
     eq("answer has the date, " .. layout, sent.through, reports.through)
+    eq("time for GitHub is said once, " .. layout, sent.askGitHub, layout == "v40")
     eq("answer has no errors, " .. layout, sent.valveError or sent.reportsError, nil)
     ask(999999937)
     eq("unknown game, " .. layout, sent.valve or sent.listed or sent.community or sent.valveError or sent.reportsError, nil)
@@ -430,6 +433,11 @@ for _, bad in ipairs({ 0, -5, 1.5, "x" }) do
     eq("no lookup for " .. bad, ask(bad), "{}")
     eq("nothing sent for " .. bad, sent, nil)
 end
+
+eq("an answer from GitHub that failed", save_reports("", "TypeError: Failed to fetch"), "failed: TypeError: Failed to fetch")
+eq("is in the log", logged[#logged]:find("Failed to fetch", 1, true) ~= nil, true)
+ask(1091500)
+eq("and changes nothing", sent.community ~= nil and not sent.reportsError and not sent.askGitHub, true)
 
 os.execute("rm -r '" .. tmp .. "'")
 print(("%d checks, %d failed"):format(count, failed))
