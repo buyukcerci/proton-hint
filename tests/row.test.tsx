@@ -20,6 +20,7 @@ mock.module('millennium', () => ({
 
 const { createRoot } = await import('react-dom/client');
 const { watchRow } = await import('../frontend/row');
+const { hideIfCutOff } = await import('../frontend/placement');
 const plugin = (await import('../frontend/index')).default as unknown as () => { onDismount(): void };
 
 const doc = page.document as unknown as Document;
@@ -138,6 +139,31 @@ test('hides when even the icon drops to the cut-off second line, and comes back'
 	expect(disconnect).toHaveBeenCalledTimes(1);
 	rect.mockRestore();
 	Object.assign(page, { ResizeObserver: real });
+});
+
+// Sizes a browser gives Steam's row: where our entry starts, how tall it gets, and how much of the row is seen.
+test.each([
+	['a game that isn’t installed', 0, 48, 46, false],
+	['a game with cloud saves, whose hidden cloud states stretch the line', 0, 96, 46, false],
+	['a game with cloud saves and no room', 96, 48, 46, true],
+	['no cloud saves and no room', 46, 48, 46, true],
+	['a narrow window with cloud saves', 0, 37, 32, false],
+	['a narrow window with cloud saves and no room', 37, 33, 32, true],
+	['a narrow window without cloud saves and no room', 29, 33, 32, true],
+	['a window that isn’t drawn', 0, 0, 0, false],
+])('hides on the second line only: %s', (_, start, height, seen, hidden) => {
+	doc.body.innerHTML = '<div class="sas"><div class="gss"><div><p></p></div></div></div>';
+	const at = (selector: string, top: number, size: number) => {
+		const element = doc.querySelector<HTMLElement>(selector)!;
+		element.getBoundingClientRect = () => ({ top, bottom: top + size, height: size }) as DOMRect;
+		return element;
+	};
+	const rowTop = 195;
+	at('.sas', rowTop, seen);
+	at('p', rowTop + start, height);
+	const host = doc.querySelector<HTMLElement>('.gss > div')!;
+	hideIfCutOff(host, doc.querySelector('.gss')!, classes);
+	expect(host.style.visibility).toBe(hidden ? 'hidden' : '');
 });
 
 test('leaves the pages of Proton and other tools alone', async () => {

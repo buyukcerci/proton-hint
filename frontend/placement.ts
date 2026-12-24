@@ -44,11 +44,15 @@ export function place(host: Element, section: Element, classes: RowClasses): voi
  * Hides our entry when it dropped to the row's second line, which Steam cuts off. It keeps
  * its place, so it comes back when there is room, but can't be reached with Tab: that would
  * scroll the row to it and push Steam's own entries out of sight.
+ *
+ * Only where the entry starts tells the line, not where its middle is. For a game with cloud
+ * saves Steam keeps its other cloud states hidden below the current one. That makes the first
+ * line, and with it every entry on it, twice as tall as the part of the row people see.
  */
 export function hideIfCutOff(host: HTMLElement, section: Element, classes: RowClasses): void {
 	const entry = host.firstElementChild?.getBoundingClientRect();
 	const shown = ((classes.StatusAndStats && section.closest(byClass(classes.StatusAndStats))) || section).getBoundingClientRect();
-	const cutOff = entry !== undefined && entry.top + entry.height / 2 > shown.bottom;
+	const cutOff = entry !== undefined && entry.top > (shown.top + shown.bottom) / 2;
 	host.style.visibility = cutOff ? 'hidden' : '';
 }
 
