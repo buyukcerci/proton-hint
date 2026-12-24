@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { recommend, type GameSummary, type Gpu, type Hint } from '../shared/recommend';
+import { recommend, type Card, type GameSummary, type Gpu, type Hint } from '../shared/recommend';
+import { PopupCard } from './card';
 import type { RowClasses } from './placement';
 import { steamTooltip, watchTool, type ToolInUse } from './steam';
 
@@ -98,40 +99,47 @@ function hintFor(game: Game, inUse: ToolInUse | null): Hint {
 			community: game.community,
 			through: game.through,
 			native: inUse?.tool.startsWith('steamlinuxruntime') ?? false,
+			inUse,
 			gpu: game.gpu === 'none' ? null : game.gpu,
 			failed: { valve: Boolean(game.valveError), reports: Boolean(game.reportsError) },
 		});
 	} catch (error) {
 		console.warn('proton-hint: can’t read the answer for this game', error);
-		return recommend({ failed: { valve: true, reports: true } });
+		return recommend({ inUse, failed: { valve: true, reports: true } });
 	}
 }
+
+const LOOKING: Card = { tone: 'unknown', title: 'Looking up this game', why: 'One moment', score: null, beside: null, notes: [], uses: null, source: null };
 
 export function Entry({ appId, classes }: { appId: number; classes: RowClasses }) {
 	const game = useGame(appId);
 	const inUse = useTool(appId);
 	const hint = game && hintFor(game, inUse);
 
-	const lines = hint ? [...hint.tooltip] : ['Looking up this game'];
-	if (inUse) lines.push(`Steam uses: ${inUse.name || inUse.tool || 'no Proton'}`);
+	const card = hint?.card ?? LOOKING;
+	const lines = hint ? [...hint.tooltip] : [card.title];
+	if (card.uses) lines.push(card.uses);
 	lines.push('Click to open ProtonDB');
+	const test: string[] = [];
 	if (TEST_BUILD && game) {
 		const errors = Array.from(new Set([game.valveError, game.reportsError])).filter(Boolean);
-		lines.push(
+		test.push(
 			`Test: tool "${inUse?.tool ?? '?'}", priority ${inUse?.priority ?? '?'}`,
 			`Test: Valve "${game.valve?.tool ?? '-'}", category ${game.valve?.category ?? '-'}, listed "${game.listed ?? '-'}"${errors.map(e => `, ${e}`).join('')}`,
 			`Test: ${game.gpu ?? '?'}, ${game.timing ?? '?'}`,
 		);
 	}
 
-	const Tooltip = steamTooltip();
+	// Steam's box, or the plain title when Steam's tooltip is missing, has room for lines only.
+	const tooltip = steamTooltip();
+	const content = tooltip?.bare ? <PopupCard card={card} test={test} /> : [...lines, ...test].map(line => <div key={line}>{line}</div>);
 	const text = hint?.text ?? '…';
 	const openPage = () => window.open(`steam://openurl_external/https://www.protondb.com/app/${appId}`);
 	const body = (
 		<div
 			className={['proton-hint', classes.GameStat, classes.LastPlayed].filter(Boolean).join(' ')}
-			style={{ cursor: 'pointer', ...(Tooltip ? {} : FITS) }}
-			title={Tooltip ? undefined : lines.join('\n')}
+			style={{ cursor: 'pointer', ...(tooltip ? {} : FITS) }}
+			title={tooltip ? undefined : [...lines, ...test].join('\n')}
 			role="link"
 			tabIndex={0}
 			aria-label={[`Recommended Proton: ${text}`, ...lines].join('. ')}
@@ -146,5 +154,5 @@ export function Entry({ appId, classes }: { appId: number; classes: RowClasses }
 			</div>
 		</div>
 	);
-	return Tooltip ? <Tooltip style={FITS} toolTipContent={lines.map(line => <div key={line}>{line}</div>)}>{body}</Tooltip> : body;
+	return tooltip ? <tooltip.Component style={FITS} toolTipContent={content}>{body}</tooltip.Component> : body;
 }

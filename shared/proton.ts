@@ -38,14 +38,15 @@ export function parseTool(name: string): Proton {
 	return { family: 'custom', version: [] };
 }
 
+/** The full name, so that nobody has to know that Stable and Experimental are Protons. */
 export function label(p: Proton): string {
 	const [major, minor] = p.version;
 	switch (p.family) {
-		case 'experimental': return 'Experimental';
-		case 'hotfix': return 'Hotfix';
+		case 'experimental': return 'Proton Experimental';
+		case 'hotfix': return 'Proton Hotfix';
 		case 'native': return 'Native';
 		case 'ge': return major === undefined ? 'GE-Proton' : `GE-Proton${major}-${minor}`;
-		case 'stable': return major === undefined ? 'Stable' : `${major}.${minor ?? 0}`;
+		case 'stable': return major === undefined ? 'Proton Stable' : `Proton ${major}.${minor ?? 0}`;
 		case 'custom': return 'Custom';
 	}
 }

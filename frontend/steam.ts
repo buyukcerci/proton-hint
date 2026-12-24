@@ -83,17 +83,30 @@ export function rowClasses(): RowClasses | null {
 
 /** Steam passes everything but the tooltip's own settings on to the box it puts around the children. */
 type TooltipProps = { toolTipContent: ReactNode; children: ReactNode; style?: CSSProperties };
-let tooltip: ComponentType<TooltipProps> | null | undefined;
+export interface Tooltip {
+	Component: ComponentType<TooltipProps>;
+	/** Shows the content as it is. The other kind puts it in Steam's light grey box, made for lines of text. */
+	bare: boolean;
+}
+let tooltip: Tooltip | null | undefined;
 
-/** Steam's own tooltip, or null when this Steam build doesn't have it where we look. */
-export function steamTooltip(): ComponentType<TooltipProps> | null {
+const tooltipWhere = (wanted: (source: string) => boolean) => findModuleExport(e => {
+	if (typeof e !== 'function') return false;
+	const source = String(e);
+	return source.includes('tool-tip-source') && wanted(source);
+}) as Tooltip['Component'] | undefined;
+
+/**
+ * Steam's own tooltip, which knows when to open and where there is room. Steam has it with and without
+ * a box around the content, and only the one with the box names toolTipContent in its code. Null when
+ * this Steam build has neither where we look.
+ */
+export function steamTooltip(): Tooltip | null {
 	if (tooltip === undefined) {
 		try {
-			tooltip = (findModuleExport(e => {
-				if (typeof e !== 'function') return false;
-				const source = String(e);
-				return source.includes('toolTipContent') && source.includes('tool-tip-source');
-			}) as ComponentType<TooltipProps> | undefined) ?? null;
+			const bare = tooltipWhere(source => source.includes('tooltipProps') && !source.includes('toolTipContent'));
+			const Component = bare ?? tooltipWhere(source => source.includes('toolTipContent'));
+			tooltip = Component ? { Component, bare: Boolean(bare) } : null;
 		} catch {
 			tooltip = null;
 		}

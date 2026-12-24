@@ -195,9 +195,9 @@ test('shows the pick, what Steam uses and its own icon', async () => {
 	stop = watchRow(doc);
 	await settle();
 	const entry = doc.querySelector('.proton-hint')!;
-	expect(entry.textContent).toBe('Recommended ProtonExperimental');
+	expect(entry.textContent).toBe('Recommended ProtonProton Experimental');
 	expect(entry.querySelector('svg')).not.toBeNull();
-	expect(entry.getAttribute('title')).toContain('Valve’s pick for this game\nTested Dec 2026\nSteam uses: Proton 10.0-4\nClick to open ProtonDB');
+	expect(entry.getAttribute('title')).toContain('Valve’s pick for this game\nTested Dec 2026\nSteam uses Proton 10.0-4 instead\nClick to open ProtonDB');
 });
 
 test('Valve’s list comes before its compatibility test', async () => {
@@ -205,7 +205,7 @@ test('Valve’s list comes before its compatibility test', async () => {
 	doc.body.innerHTML = row(ACHIEVEMENTS);
 	stop = watchRow(doc);
 	await settle();
-	expect(doc.querySelector('.proton-hint')!.textContent).toBe('Recommended ProtonStable');
+	expect(doc.querySelector('.proton-hint')!.textContent).toBe('Recommended ProtonProton Stable');
 });
 
 test('a game Steam runs without Proton says so', async () => {
@@ -224,7 +224,7 @@ test('opens ProtonDB by mouse and keyboard, and tells a screen reader', async ()
 	await settle();
 	const entry = doc.querySelector<HTMLElement>('.proton-hint')!;
 	expect([entry.getAttribute('role'), entry.getAttribute('tabindex')]).toEqual(['link', '0']);
-	expect(entry.getAttribute('aria-label')).toStartWith('Recommended Proton: Experimental. Valve’s pick for this game');
+	expect(entry.getAttribute('aria-label')).toStartWith('Recommended Proton: Proton Experimental. Valve’s pick for this game');
 	entry.click();
 	const press = (key: string) => entry.dispatchEvent(new page.KeyboardEvent('keydown', { key, bubbles: true }) as unknown as Event);
 	press('a');
@@ -266,7 +266,7 @@ test('takes the reply as text too', async () => {
 	doc.body.innerHTML = row(ACHIEVEMENTS);
 	stop = watchRow(doc);
 	await settle();
-	expect(doc.querySelector('.proton-hint')!.textContent).toBe('Recommended Proton9.0');
+	expect(doc.querySelector('.proton-hint')!.textContent).toBe('Recommended ProtonProton 9.0');
 });
 
 test('a failed look doesn’t pass for missing data', async () => {
