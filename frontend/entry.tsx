@@ -26,13 +26,19 @@ const WORKS_FROM = 2;
 /** Steam may have been writing its records during the first look. */
 const RETRY_MS = 3000;
 
-const muted = 'rgba(255, 255, 255, 0.4)';
-
-/** Our own drawing, so no Steam update can make it disappear. */
+/**
+ * A firefly, our own drawing, so no Steam update can make it disappear. This is the small
+ * version of assets/logo.svg: the lamp has rays and the wings are fainter, which keeps it
+ * from looking like a bug symbol at 24 px. The strength is set once, on the whole drawing,
+ * because see-through shapes would show where they overlap.
+ */
 export const Icon = () => (
-	<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke={muted} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-		<path d="M9 17.5c0-2.4-3.2-3.7-3.2-7.8a6.2 6.2 0 0 1 12.4 0c0 4.1-3.2 5.4-3.2 7.8z" fill={muted} stroke="none" />
-		<path d="M9.8 21h4.4" />
+	<svg viewBox="0 0 24 24" width="24" height="24" fill="#fff" opacity="0.4" aria-hidden="true">
+		<path d="M9 1.5c.4 1.3 1 2 1.9 2.4M15 1.5c-.4 1.3-1 2-1.9 2.4" fill="none" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
+		<path d="M9 6.2a3 3 0 0 1 6 0z" />
+		<path d="M10.8 7.7C8 7.7 3.2 8.9 1.7 12.3c-.5 1.2.5 2.2 1.8 1.9 3.7-.9 6.9-3.2 7.3-6.5zM13.2 7.7c2.8 0 7.6 1.2 9.1 4.6.5 1.2-.5 2.2-1.8 1.9-3.7-.9-6.9-3.2-7.3-6.5z" opacity="0.6" />
+		<path d="M12 10.2c2.1 1.5 3.4 3.3 3.4 5.4a3.4 3.4 0 0 1-6.8 0c0-2.1 1.3-3.9 3.4-5.4z" />
+		<path d="M12 21.3v1.2M6.9 18.9l-1.3 1M17.1 18.9l1.3 1" fill="none" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" />
 	</svg>
 );
 

@@ -1,4 +1,4 @@
-# proton-hint
+# <img src="assets/logo.svg" width="72" height="72" align="center" alt=""> proton-hint
 
 Shows the recommended Proton version on Steam library pages.
 
