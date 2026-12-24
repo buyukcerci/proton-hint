@@ -5,6 +5,7 @@ local millennium = require("millennium")
 local utils      = require("utils")
 
 local appinfo    = require("appinfo")
+local github     = require("github")
 local gpu        = require("gpu")
 local reports    = require("reports")
 
@@ -59,5 +60,21 @@ function get_game(appid)
         reportsError = reports_err,
         gpu = brand,
         timing = ("%.1f ms (%s) + %.1f ms"):format(valve_ms, source, reports_ms),
+        -- Asking GitHub is the frontend's job, once the page is drawn. See github.lua.
+        askGitHub = github.due(os.time()),
+        origin = ("%s's, to %s, %s"):format(reports.source or "?", reports.through or "?", github.status()),
     })
+end
+
+---@ffi
+--- Takes in GitHub's answer to the weekly question for newer report data.
+---@param content string
+---@param problem string why there is no content, empty when there is
+---@return string
+function save_reports(content, problem)
+    local start = utils.time_micro()
+    local result = reports.update(tostring(content), tostring(problem), os.time())
+    logger:info(("report data from GitHub: %s (%.1f ms), using the %s's up to %s"):format(
+        result, (utils.time_micro() - start) / 1000, reports.source or "?", reports.through or "?"))
+    return result
 end

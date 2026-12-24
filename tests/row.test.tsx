@@ -310,6 +310,64 @@ test('looks once more after a failed look, and only once', async () => {
 	expect(looks).toBe(2);
 }, 10_000);
 
+/** GitHub's answer comes when the test says so. */
+function slowGitHub() {
+	let answer: (response: Response) => void = () => {};
+	const fetched = spyOn(globalThis, 'fetch').mockImplementation((() => new Promise(resolve => { answer = resolve; })) as never);
+	return { fetched, answer: (text: string) => answer(new Response(text)) };
+}
+
+test('newer report data never holds up the page, and shows once it is there', async () => {
+	const { fetched, answer } = slowGitHub();
+	const save_reports = mock(async () => 'saved');
+	let looks = 0;
+	Object.assign(globalThis, { backend: { save_reports, get_game: async () => ({ listed: ++looks === 1 ? 'proton_9' : 'proton_10', askGitHub: looks === 1 }) } });
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	expect(doc.querySelector('.proton-hint')!.textContent).toContain('9.0');
+	expect(fetched).toHaveBeenCalledTimes(1);
+	expect(save_reports).not.toHaveBeenCalled();
+	answer('new data');
+	await settle();
+	expect(save_reports.mock.calls as unknown[]).toEqual([['new data', '']]);
+	expect(doc.querySelector('.proton-hint')!.textContent).toContain('10.0');
+	expect([looks, fetched.mock.calls.length]).toEqual([2, 1]);
+	fetched.mockRestore();
+});
+
+test('newer report data is kept when the page is left before it arrives', async () => {
+	const { fetched, answer } = slowGitHub();
+	const save_reports = mock(async () => 'saved');
+	const look = mock(async () => ({ askGitHub: true }));
+	Object.assign(globalThis, { backend: { save_reports, get_game: look } });
+	doc.body.innerHTML = row(ACHIEVEMENTS);
+	stop = watchRow(doc);
+	await settle();
+	open('/library/home');
+	doc.body.append(doc.createElement('p'));
+	await settle();
+	answer('new data');
+	await settle();
+	expect(save_reports).toHaveBeenCalledTimes(1);
+	expect(look).toHaveBeenCalledTimes(1);
+	fetched.mockRestore();
+});
+
+test('GitHub is left alone unless the backend says it is time', async () => {
+	const { fetched } = slowGitHub();
+	for (const id of [10, 20]) {
+		open(`/library/app/${id}`);
+		doc.body.innerHTML = row(ACHIEVEMENTS);
+		stop = watchRow(doc);
+		await settle();
+		stop();
+	}
+	expect(get_game).toHaveBeenCalledTimes(2);
+	expect(fetched).not.toHaveBeenCalled();
+	fetched.mockRestore();
+});
+
 test('an answer the rule can’t read is a failed look, not a missing entry', async () => {
 	const warn = spyOn(console, 'warn').mockImplementation(() => {});
 	Object.assign(globalThis, { backend: { get_game: async () => ({ community: ['d', ''] }) } });
@@ -431,6 +489,50 @@ describe('a Proton picked by hand', () => {
 		expect(settings.file.no_warning_for).toEqual([440]);
 		expect(line().textContent).toBe('Proton Experimental · you use Proton 10.0');
 		opened.mockRestore();
+	});
+
+	/** The weekly download ends while the page is open, and Valve's list has changed by then too. */
+	const download = (before: string, after: string) => {
+		const { fetched, answer } = slowGitHub();
+		let looks = 0;
+		Object.assign(globalThis, { backend: {
+			save_reports: async () => 'saved',
+			get_game: async () => ({ listed: ++looks === 1 ? before : after, stable: 'proton_11', askGitHub: looks === 1 }),
+		} });
+		return async () => {
+			answer('new data');
+			await saves();
+			fetched.mockRestore();
+			expect(looks).toBe(2);
+		};
+	};
+
+	test('a warning switched off during the weekly download stays off', async () => {
+		const arrive = download('proton_experimental', 'proton_11');
+		await show();
+		pluginConfig.get.mockClear();
+		entry().click();
+		menu.choose('Don’t warn for this game');
+		await arrive();
+		expect(line().textContent).toBe('Proton 11.0');
+		expect(line().querySelector('svg')).toBeNull();
+		expect(entry().getAttribute('title')).toContain('Warnings are off for this game\n');
+		// Once, by the saving. The second look at the game doesn't read the settings again.
+		expect(pluginConfig.get).toHaveBeenCalledTimes(1);
+		entry().click();
+		menu.choose('Warn about this game again');
+		await saves();
+		expect(line().textContent).toBe('Proton 11.0 · you use Proton 10.0');
+		expect(line().querySelector('svg')).not.toBeNull();
+	});
+
+	test('is compared again when the weekly download brings another answer', async () => {
+		const arrive = download('proton_experimental', 'proton_10');
+		await show();
+		expect(line().querySelector('svg')).not.toBeNull();
+		await arrive();
+		expect(line().querySelector('svg')).toBeNull();
+		expect(entry().getAttribute('role')).toBe('link');
 	});
 });
 

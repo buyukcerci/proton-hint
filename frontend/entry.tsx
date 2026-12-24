@@ -6,6 +6,7 @@ import { hasMenu, openMenu } from './menu';
 import type { RowClasses } from './placement';
 import { useQuiet } from './quiet';
 import { PICKED_BY_HAND, steamTooltip, watchTool, type ToolInUse } from './steam';
+import { updateReports } from './update';
 
 /** Test builds add what Steam reports and how long the lookup took to the tooltip. */
 const TEST_BUILD = true;
@@ -23,6 +24,10 @@ interface Game {
 	through?: string;
 	gpu?: Gpu | 'none';
 	timing?: string;
+	/** Time for the weekly question whether there is newer report data. */
+	askGitHub?: boolean;
+	/** Where the report data came from, for test builds. */
+	origin?: string;
 }
 
 /** Valve's "Playable" and "Verified". Below these the pick says nothing about the game working. */
@@ -75,12 +80,21 @@ function useGame(appId: number): Game | null {
 	useEffect(() => {
 		let current = true;
 		let retry: ReturnType<typeof setTimeout> | undefined;
-		void look(appId).then(found => {
-			if (!current) return;
-			setGame(found);
-			if (!found.valveError && !found.reportsError) return;
+		const show = async () => {
+			const found = await look(appId);
+			if (current) setGame(found);
+			return found;
+		};
+		const first = async () => {
+			const found = await show();
+			// Also when the page is gone by now: the backend won't ask for it again today.
+			if (found.askGitHub) void updateReports().then(() => { if (current) void show(); });
+			return found;
+		};
+		void first().then(found => {
+			if (!current || (!found.valveError && !found.reportsError)) return;
 			// Once more and no further: this must never become polling.
-			retry = setTimeout(() => void look(appId).then(again => { if (current) setGame(again); }), RETRY_MS);
+			retry = setTimeout(() => void first(), RETRY_MS);
 		});
 		return () => {
 			current = false;
@@ -153,6 +167,7 @@ export function Entry({ appId, classes }: { appId: number; classes: RowClasses }
 			`Test: tool "${inUse?.tool ?? '?'}", priority ${inUse?.priority ?? '?'}`,
 			`Test: Valve "${game.valve?.tool ?? '-'}", category ${game.valve?.category ?? '-'}, listed "${game.listed ?? '-'}", stable "${game.stable ?? '-'}"${errors.map(e => `, ${e}`).join('')}`,
 			`Test: ${game.gpu ?? '?'}, ${game.timing ?? '?'}`,
+			`Test: report data ${game.origin ?? '?'}`,
 		);
 	}
 

@@ -43,6 +43,8 @@ A click on the entry opens the game's ProtonDB page. While there is a warning it
 
 `data/summary.json` is built from ProtonDB's monthly export by `data/build_summary.py`. A scheduled job looks for a new export every week and refuses one that looks broken.
 
+The plugin comes with a copy of that file and fetches newer ones from here, see [below](#what-it-fetches-from-the-internet).
+
 To build it yourself, download an export from [bdefore/protondb-data](https://github.com/bdefore/protondb-data/tree/master/reports). It takes about 3.5 GB of memory.
 
 ```sh
@@ -57,7 +59,16 @@ python3 data/build_summary.py reports_nov1_2026.tar.gz data/summary.json
 
 - Only the game whose page is open is looked up. The library is never scanned and nothing is polled.
 - Reports are processed on GitHub. The plugin looks up one row of a small file and makes no request per game.
+- Newer report data is fetched in the background, after a game page is drawn. No page waits for it, and nothing extra happens when Steam starts.
 - Valve's pick is read from Steam's own files in Millennium's separate backend process, one record at a time, and kept until Steam changes the file. Which Proton is Stable today is in one of the same records.
+
+## What it fetches from the internet
+
+One file, once a week: [`data/summary.json`](data/summary.json) from this repository, at `raw.githubusercontent.com`. It is about 55 KB, and usually nothing has to be downloaded when it hasn't changed. After a failed try the plugin waits a day.
+
+The address is the same for everyone. The plugin sends nothing about you, your games or your computer. As with any download, GitHub sees your IP address and that Steam's browser is asking.
+
+The file is data, not code. It is checked from start to end before it is used, then kept in `~/.cache/proton-hint`. Offline, or when something is wrong with the file, the plugin goes on with the newest good copy it has, at worst the one in its package. The tooltip shows which month the reports go up to. Delete that folder and restart Steam to make the plugin ask again.
 
 ## Development
 
