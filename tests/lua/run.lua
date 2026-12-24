@@ -56,10 +56,18 @@ local function app(id, tool, category, tested)
 end
 
 local EMPTY = {}
+local STABLE = { "aliases", "proton-9,proton-9.0-1RC,proton-stable,proton-next" }
 local MANIFESTS = { 891390, { { "appinfo", {
     { "appid", 891390 },
     { "extended", {
-        { "compat_tools", { { "proton_11", { { "appid", 4000000 }, { "tool", "not a game" } } } } },
+        -- The aliases as in Valve's record, shortened. The ARM Proton shares one with proton_11.
+        { "compat_tools", {
+            { "proton_63", { { "appid", 1580130 }, { "aliases", "proton-6.3-8" } } },
+            { "proton_10", { { "appid", 3658110 }, { "aliases", "proton-10.0-3,proton-stable-old" } } },
+            { "proton_11", { { "appid", 4628710 }, { "tool", "not a game" }, STABLE } },
+            { "proton_11_arm", { { "appid", 4628740 }, { "aliases", "proton-stable-arm64,proton-stable" } } },
+            { "proton_experimental", { { "appid", 1493710 }, { "aliases", "proton-experimental" } } },
+        } },
         { "app_mappings", {
             { "367520", { { "appid", 367520 }, { "tool", "proton-stable" }, { "comment", "x" } } },
             { "1091500", { { "appid", 1091500 }, { "tool", "proton_9" } } },
@@ -167,6 +175,7 @@ local function check(layout)
     eq(layout .. " tied to a tool, with a test result too", listed(1091500), "proton_9")
     none, err = listed(413150)
     eq(layout .. " not in the list", none, nil)
+    eq(layout .. " Proton Stable today", select(3, listed(413150)), "proton_11")
     eq(layout .. " not in the list is no error", err, nil)
     local again, _, source = valve_pick(1091500)
     eq(layout .. " second look needs no file", source, "kept")
@@ -397,6 +406,7 @@ for _, layout in ipairs({ "v40", "v41", "pieces" }) do
     ask(1091500)
     eq("answer, " .. layout, sent.valve and sent.valve.tool, "proton_experimental")
     eq("answer from Valve's list, " .. layout, sent.listed, "proton_9")
+    eq("answer has today's Stable, " .. layout, sent.stable, "proton_11")
     eq("answer has the reports, " .. layout, sent.community ~= nil, true)
     eq("answer has the date, " .. layout, sent.through, reports.through)
     eq("answer has no errors, " .. layout, sent.valveError or sent.reportsError, nil)
@@ -414,11 +424,20 @@ write(shard_name(MANIFESTS[1]), list_file:sub(1, -20) .. ("\0"):rep(19))
 ask(1091500)
 eq("unreadable list is reported", type(sent.valveError), "string")
 eq("unreadable list gives no tool", sent.listed, nil)
+eq("unreadable list gives no Stable", sent.stable, nil)
 eq("unreadable list leaves the game's own pick", sent.valve and sent.valve.tool, "proton_experimental")
 write(shard_name(MANIFESTS[1]), list_file)
 ask(1091500)
 eq("the list is read on the next look", sent.listed, "proton_9")
 eq("and the error is gone", sent.valveError, nil)
+-- A record where no Proton is marked as Stable is no error, only an answer less.
+STABLE[2] = "proton-9,proton-next"
+write(shard_name(MANIFESTS[1]), shard({ MANIFESTS }) .. " ")
+disk.size = 2
+ask(1091500)
+eq("no Stable in the record", sent.stable, nil)
+eq("no Stable in the record is no error", sent.valveError, nil)
+eq("the list is there without it", sent.listed, "proton_9")
 disk.stamp, disk.size = real_stamp, nil
 
 os.execute("rm -rf " .. tmp .. "/appcache/*")

@@ -167,6 +167,10 @@ describe('the card', () => {
 		expect(uses('proton_10', 'Proton 10.0-4', 'proton-stable')).toBe('Steam uses Proton 10.0-4');
 		expect(uses('proton-cachyos', '', 'proton-stable')).toBe('Steam uses proton-cachyos instead');
 		expect(uses('steamlinuxruntime', 'Steam Linux Runtime 1.0', 'proton-stable')).toBe('Steam uses the Linux version instead');
+		// Once it is known which number is Stable today, that can be compared too
+		const today = (tool: string, name: string) => card({ valve: { tool: 'proton-stable' }, latestStable: 11, inUse: { tool, name } }).uses;
+		expect(today('proton_10', 'Proton 10.0-4')).toBe('Steam uses Proton 10.0-4 instead');
+		expect(today('proton_11', 'Proton 11.0-2')).toBe('Steam already uses Proton 11.0-2');
 		// "Default is fine" is no version
 		expect(uses('proton_experimental', 'Proton Experimental')).toBe('Steam uses Proton Experimental');
 		expect(uses('', '', 'proton-stable')).toBe('Steam uses no Proton');
@@ -174,8 +178,16 @@ describe('the card', () => {
 	});
 	test('leads its notes with the warning, then what couldn’t be read', () => {
 		const notes = card({ valve, community: FORZA, gpu: 'amd', selected: mine('proton_8'), latestStable: 11, failed: { valve: true } }).notes;
-		expect(notes.map(n => n.text)).toEqual(['Your Proton is older than the recommended one', 'Part of Valve’s data couldn’t be read', '57% of AMD players saw slowdowns (212 of 374 reports)']);
-		expect(card({ valve: { tool: 'proton_9' }, selected: mine('proton_10') }).notes).toEqual([{ text: 'Your Proton is newer than the recommended one', warn: false }]);
+		expect(notes.map(n => n.text)).toEqual(['You picked Proton 8.0, older than the recommended one', 'Part of Valve’s data couldn’t be read', '57% of AMD players saw slowdowns (212 of 374 reports)']);
+		expect(card({ valve: { tool: 'proton_9' }, selected: mine('proton_10') }).notes).toEqual([{ text: 'You picked Proton 10.0, newer than the recommended one', warn: false }]);
+	});
+	test('names the person’s own Proton once', () => {
+		const uses = (selected: Parameters<typeof recommend>[0]['selected'], quiet = false) =>
+			card({ valve, selected, quiet, latestStable: 11, inUse: { tool: 'proton_8', name: 'Proton 8.0-5' } }).uses;
+		expect(uses(mine('proton_8'))).toBeNull();
+		// Without a note about it, the plain fact is still there
+		expect(uses(mine('proton_8'), true)).toBe('Steam uses Proton 8.0-5 instead');
+		expect(uses({ tool: 'proton_8', byUser: false })).toBe('Steam uses Proton 8.0-5 instead');
 	});
 });
 
@@ -201,13 +213,14 @@ describe('warning', () => {
 	const valve = { tool: 'proton_experimental' };
 	test('older than the pick', () => {
 		const hint = recommend({ valve, community: ASSETTO, selected: mine('proton_8') });
-		expect(hint).toMatchObject({ text: '⚠ Proton Experimental · you use Proton 8.0', level: 'warn' });
+		expect(hint).toMatchObject({ text: 'Proton Experimental · you use Proton 8.0', level: 'warn', silenced: false });
+		expect(hint.tooltip[0]).toBe('You picked Proton 8.0, older than the recommended one');
 	});
 	test('older than today’s stable when the default is fine', () => {
 		const game = row('d', '', [20, 19, 0, 0, 0, 0, 0, 0, 4, 4]);
 		const hint = recommend({ community: game, selected: mine('proton_8'), latestStable: 11 });
-		expect(hint).toMatchObject({ level: 'warn', text: '⚠ Default is fine · you use Proton 8.0' });
-		expect(hint.tooltip[0]).toBe('Your Proton is older than today’s Proton Stable (11)');
+		expect(hint).toMatchObject({ level: 'warn', text: 'Default is fine · you use Proton 8.0' });
+		expect(hint.tooltip[0]).toBe('You picked Proton 8.0, older than today’s Proton Stable (11)');
 		expect(recommend({ community: game, selected: mine('proton_11'), latestStable: 11 }).level).toBe('none');
 	});
 	test('newer is only information', () => {
@@ -215,20 +228,27 @@ describe('warning', () => {
 	});
 	test('an option reports call clearly worse', () => {
 		const game = row('d', 'e', [195, 159, 99, 57]);
-		expect(recommend({ community: game, selected: mine('proton_experimental'), latestStable: 11 }).level).toBe('warn');
+		const hint = recommend({ community: game, selected: mine('proton_experimental'), latestStable: 11 });
+		expect(hint).toMatchObject({ text: 'Default is fine · you use Proton Experimental', level: 'warn' });
+		expect(hint.tooltip[0]).toBe('You picked Proton Experimental. It works clearly less often in reports');
+		// Reports don't say which GE-Proton, so the sentence is not about this very build.
+		const ge = (tool: string) => recommend({ community: row('d', 'g', [195, 159, 0, 0, 99, 57]), selected: mine(tool), latestStable: 11 });
+		expect(ge('GE-Proton11-17-x86_64')).toMatchObject({ text: 'Default is fine · you use GE-Proton11-17', level: 'warn' });
+		expect(ge('GE-Proton11-17-x86_64').tooltip[0]).toBe('You picked GE-Proton11-17. GE-Proton works clearly less often in reports');
+		expect(ge('Proton-GE Latest').tooltip[0]).toBe('You picked GE-Proton. It works clearly less often in reports');
 		// Not when it is what we recommend, as with a Valve pick that reports disagree with.
 		expect(recommend({ valve, community: game, selected: mine('proton_experimental'), latestStable: 11 }).level).toBe('none');
 	});
 	test('says so when it can’t tell which Stable is newest', () => {
 		const hint = recommend({ community: CYBERPUNK, selected: mine('proton_8') });
 		expect(hint).toMatchObject({ text: 'Default is fine · you use Proton 8.0', level: 'info' });
-		expect(hint.tooltip[0]).toBe('Couldn’t tell which Proton is newest');
+		expect(hint.tooltip[0]).toBe('You picked Proton 8.0. Couldn’t tell which Proton is newest');
 	});
 	test('an older Proton that players report as working is only information', () => {
 		const older = (n: number, yes: number, verdict = 'd') => row(verdict, '', [20, 19, 0, 0, 0, 0, 0, 0, n, yes]);
 		const hint = recommend({ community: CYBERPUNK, selected: mine('proton_8'), latestStable: 11, through: '2026-11-02' });
 		expect(hint).toMatchObject({ text: 'Default is fine · you use Proton 8.0', level: 'info' });
-		expect(hint.tooltip[0]).toBe('You use an older Proton. It works in 16 of 17 reports');
+		expect(hint.tooltip[0]).toBe('You picked Proton 8.0. Older versions work in 16 of 17 reports');
 		const level = (community: GameSummary, pick?: { tool: string }, tool = 'proton_8') =>
 			recommend({ community, valve: pick, selected: mine(tool), latestStable: 11 }).level;
 		expect(level(older(5, 4))).toBe('info');
@@ -256,20 +276,19 @@ describe('warning', () => {
 	});
 	test('GE’s build number is not compared with Valve’s minor version', () => {
 		const pick = { tool: 'proton-10.0-3' };
-		expect(recommend({ valve: pick, selected: mine('GE-Proton10-34') }).tooltip[0]).toBe('You use a community build');
+		expect(recommend({ valve: pick, selected: mine('GE-Proton10-34') }).tooltip[0]).toBe('You picked GE-Proton10-34, a community build');
 		expect(recommend({ valve: pick, selected: mine('GE-Proton9-27') }).level).toBe('warn');
 		expect(recommend({ valve: pick, selected: mine('proton_10') }).level).toBe('none');
 	});
 	test('keeps slowdowns in the tooltip', () => {
 		const hint = recommend({ valve: { tool: 'proton-stable' }, community: FORZA, gpu: 'amd', selected: mine('proton_8'), latestStable: 11 });
-		expect(hint).toMatchObject({ text: '⚠ Proton Stable · you use Proton 8.0', slow: true });
+		expect(hint).toMatchObject({ text: 'Proton Stable · you use Proton 8.0', level: 'warn', slow: true });
 		expect(hint.tooltip.join()).toContain('57% of AMD players saw slowdowns');
 	});
 	test('stays quiet', () => {
 		const quiet = [
 			{ valve, selected: mine('proton-cachyos') },
 			{ valve, selected: { tool: 'proton_8', byUser: false } },
-			{ valve, selected: mine('proton_8'), muted: true },
 			{ valve, selected: mine('proton_experimental') },
 			// Native games run with a tool too: the Linux runtime.
 			{ valve, selected: { tool: 'steamlinuxruntime', byUser: false } },
@@ -278,6 +297,30 @@ describe('warning', () => {
 			{ valve: { tool: 'native' }, selected: mine('proton_8'), latestStable: 11 },
 			{ community: null, selected: mine('proton_8'), latestStable: 11 },
 		];
-		for (const input of quiet) expect(recommend(input).level).toBe('none');
+		for (const input of quiet) expect(recommend(input)).toMatchObject({ level: 'none', silenced: false });
+	});
+	test('can be switched off for a game, and says that it is', () => {
+		const off = { valve, community: ASSETTO, quiet: true, latestStable: 11 };
+		const hint = recommend({ ...off, selected: mine('proton_8') });
+		expect(hint).toMatchObject({ text: 'Proton Experimental', level: 'none', silenced: true });
+		expect(hint.card.notes).toEqual([{ text: 'Warnings are off for this game', warn: false }]);
+		expect(hint.tooltip).toContain('Warnings are off for this game');
+		expect(hint.tooltip.join()).not.toContain('You picked');
+		// Only warnings: a remark stays, and without a warning there is nothing to switch on again.
+		expect(recommend({ ...off, selected: mine('GE-Proton11-17') })).toMatchObject({ level: 'info', silenced: false });
+		expect(recommend({ ...off, selected: mine('proton_experimental') })).toMatchObject({ level: 'none', silenced: false });
+	});
+	test('every choice in the real data gets a whole sentence', () => {
+		const picks = [undefined, 'proton-stable', 'proton_experimental', 'proton_hotfix', 'proton-10.0-3', 'native'].map(tool => (tool ? { tool } : null));
+		const tools = ['proton_8', 'proton_10', 'proton_11', 'proton-stable', 'proton_experimental', 'proton_hotfix', 'GE-Proton9-27', 'GE-Proton11-17', 'Proton-GE Latest'];
+		// One game of every kind: its verdict, what is worse, and whether older versions do well.
+		const kinds = new Map(Object.values(games).map(game => [`${game[0]}${game[1]}${game[3][8] >= 5 && game[3][9] / game[3][8] >= 0.8}`, game]));
+		for (const community of [null, ...kinds.values()]) for (const pick of picks) for (const tool of tools) for (const latestStable of [11, null]) {
+			const { tooltip, level, card, text } = recommend({ valve: pick, community, selected: mine(tool), latestStable });
+			if (level === 'none') continue;
+			expect(tooltip[0]).toMatch(/^You picked (Proton|GE-Proton)[^,.]*(\.\d+)?( instead|, [a-z][^.]+|\. [A-Z][^.]+(\.\d+)?)$/);
+			expect(card.notes[0]).toEqual({ text: tooltip[0], warn: level === 'warn' });
+			expect(text).toContain(' · you use ');
+		}
 	});
 });

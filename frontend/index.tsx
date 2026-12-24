@@ -31,7 +31,7 @@ export default definePlugin(() => {
 		icon: <Icon />,
 		content: (
 			<div>
-				<div>Shows the recommended Proton on a game&rsquo;s library page.</div>
+				<div>Shows the recommended Proton on a game&rsquo;s library page, and warns when you picked an older or clearly worse one.</div>
 				<div>Report data from ProtonDB, under the ODbL 1.0 licence.</div>
 			</div>
 		),

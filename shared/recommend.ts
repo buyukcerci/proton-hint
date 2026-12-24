@@ -25,7 +25,8 @@ export interface Input {
 	/** Major version of the newest stable Proton Steam offers. */
 	latestStable?: number | null;
 	gpu?: Gpu;
-	muted?: boolean;
+	/** The person wants no warning for this game. */
+	quiet?: boolean;
 	/** What could not be read. Missing data and a failed look are different things to say. */
 	failed?: { valve?: boolean; reports?: boolean };
 }
@@ -42,19 +43,21 @@ export interface Card {
 	/** Other versions, or the plain count when there are too few reports for a score. */
 	beside: string | null;
 	notes: { text: string; warn: boolean }[];
-	/** What Steam runs the game with, and whether that is the pick. */
+	/** What Steam runs the game with, and whether that is the pick. Null when a note already says it. */
 	uses: string | null;
 	/** Whose reports and how old they are, when any were counted. */
 	source: string | null;
 }
 
 export interface Hint {
-	/** The line under RECOMMENDED PROTON. A warning starts with ⚠. */
+	/** The line under RECOMMENDED PROTON. */
 	text: string;
 	/** The popup as plain lines, for screen readers and for when the card can't be drawn. */
 	tooltip: string[];
 	card: Card;
 	level: 'none' | 'info' | 'warn';
+	/** There would be a warning, had the person not switched it off for this game. */
+	silenced: boolean;
 	slow: boolean;
 }
 
@@ -217,19 +220,21 @@ function pick(input: Input): Choice {
 	}
 }
 
-type Difference = { level: 'info' | 'warn'; why: string; counts?: boolean } | null;
+/** `rest` goes on after "You picked Proton 8.0". */
+type Difference = { level: 'info' | 'warn'; rest: string; counts?: boolean } | null;
 
-const COMMUNITY_BUILD: Difference = { level: 'info', why: 'You use a community build' };
+const COMMUNITY_BUILD: Difference = { level: 'info', rest: ', a community build' };
+const OLDER = ', older than the recommended one';
 
 /** For a warning about age: only information when players report that older Proton works. */
-function unlessOlderWorks(why: string, chosen: Proton, input: Input): Difference {
+function unlessOlderWorks(rest: string, chosen: Proton, input: Input): Difference {
 	const latest = input.latestStable ?? null;
 	const older = chosen.family === 'stable' && chosen.version.length > 0 && (latest === null || chosen.version[0] < latest);
 	const i = 2 * OPTIONS.indexOf('older');
 	const [n, yes] = older && input.community ? [input.community[3][i], input.community[3][i + 1]] : [0, 0];
 	return n >= MIN_OLDER && yes / n >= GOOD_FROM
-		? { level: 'info', why: `You use an older Proton. It works in ${yes} of ${n} reports`, counts: true }
-		: { level: 'warn', why };
+		? { level: 'info', rest: `. Older versions work in ${yes} of ${n} reports`, counts: true }
+		: { level: 'warn', rest };
 }
 
 /** How the person's own choice compares with the pick. */
@@ -239,47 +244,49 @@ function compare(target: Proton, chosen: Proton, input: Input): Difference {
 
 	const worse = input.community?.[1] ?? '';
 	if ((chosen.family === 'ge' && worse.includes('g')) || (chosen.family === 'experimental' && worse.includes('e'))) {
-		return { level: 'warn', why: `${label({ ...chosen, version: [] })} works clearly less often in reports` };
+		// The reports are about every GE-Proton together, not about this build.
+		return { level: 'warn', rest: `. ${chosen.version.length ? 'GE-Proton' : 'It'} works clearly less often in reports` };
 	}
 
 	const latest = input.latestStable ?? null;
 	if (target.family === 'ge') {
-		if (chosen.family !== 'stable') return { level: 'info', why: 'Reports favour GE-Proton' };
-		return unlessOlderWorks('GE-Proton works clearly more often in reports', chosen, input);
+		if (chosen.family !== 'stable') return { level: 'info', rest: '. Reports favour GE-Proton' };
+		return unlessOlderWorks('. GE-Proton works clearly more often in reports', chosen, input);
 	}
 	if (target.family === 'experimental' || target.family === 'hotfix') {
 		// Both are ahead of Stable and neither has a number to go by.
 		if (chosen.family === 'experimental' || chosen.family === 'hotfix') return null;
-		return chosen.family === 'stable' ? unlessOlderWorks('Your Proton is older than the recommended one', chosen, input) : COMMUNITY_BUILD;
+		return chosen.family === 'stable' ? unlessOlderWorks(OLDER, chosen, input) : COMMUNITY_BUILD;
 	}
 
 	// A stable target: Valve's numbered pick, or whatever stable is newest today.
 	if (!chosen.version.length) {
-		return chosen.family === 'stable' ? null : chosen.family === 'ge' ? COMMUNITY_BUILD : { level: 'info', why: 'You use a different Proton' };
+		return chosen.family === 'stable' ? null : chosen.family === 'ge' ? COMMUNITY_BUILD : { level: 'info', rest: ' instead' };
 	}
 	const numbered = target.version.length > 0;
 	if (!numbered && latest === null) {
-		return chosen.family === 'stable' ? { level: 'info', why: 'Couldn’t tell which Proton is newest' } : COMMUNITY_BUILD;
+		return chosen.family === 'stable' ? { level: 'info', rest: '. Couldn’t tell which Proton is newest' } : COMMUNITY_BUILD;
 	}
 	const order = compareAge(chosen, numbered ? target : { family: 'stable', version: [latest as number] });
 	if (order < 0) {
-		return unlessOlderWorks(numbered ? 'Your Proton is older than the recommended one' : `Your Proton is older than today’s Proton Stable (${latest})`, chosen, input);
+		return unlessOlderWorks(numbered ? OLDER : `, older than today’s Proton Stable (${latest})`, chosen, input);
 	}
 	if (chosen.family !== 'stable') return COMMUNITY_BUILD;
-	return order > 0 ? { level: 'info', why: 'Your Proton is newer than the recommended one' } : null;
+	return order > 0 ? { level: 'info', rest: ', newer than the recommended one' } : null;
 }
 
 /** What Steam runs the game with. Says how it compares only where the pick is a version and both are known. */
-function usesLine(names: Proton | undefined, inUse: Input['inUse']): string | null {
+function usesLine(names: Proton | undefined, inUse: Input['inUse'], latest: number | null): string | null {
 	if (!inUse) return null;
 	if (!inUse.tool) return 'Steam uses no Proton';
 	const own = parseTool(inUse.tool);
 	const name = own.family === 'native' ? 'the Linux version' : inUse.name || inUse.tool;
 	if (!names) return `Steam uses ${name}`;
 	if (names.family !== own.family) return `Steam uses ${name} instead`;
-	// Two names we can't read, or "Stable" beside a number: nobody told us which number is Stable today.
-	if (names.family === 'custom' || (names.family === 'stable' && !names.version.length)) return `Steam uses ${name}`;
-	return compareVersions(names.version, own.version) === 0 ? `Steam already uses ${name}` : `Steam uses ${name} instead`;
+	const today = names.family === 'stable' && !names.version.length;
+	// Two names we can't read, or "Stable" beside a number when nobody told us which number is Stable today.
+	if (names.family === 'custom' || (today && latest === null)) return `Steam uses ${name}`;
+	return compareVersions(today ? [latest as number] : names.version, own.version) === 0 ? `Steam already uses ${name}` : `Steam uses ${name} instead`;
 }
 
 export function recommend(input: Input): Hint {
@@ -290,6 +297,19 @@ export function recommend(input: Input): Hint {
 		tooltip.push(text);
 		notes.push({ text, warn });
 	};
+
+	const chosen = input.selected?.byUser ? parseTool(input.selected.tool) : null;
+	const comparable = chosen && chosen.family !== 'custom' && chosen.family !== 'native';
+	const found = p.proton && comparable ? compare(p.proton, chosen, input) : null;
+	const silenced = found?.level === 'warn' && Boolean(input.quiet);
+	const diff = silenced ? null : found;
+	const difference = diff && chosen ? `You picked ${label(chosen)}${diff.rest}` : null;
+	if (difference) {
+		tooltip.unshift(difference);
+		notes.push({ text: difference, warn: diff?.level === 'warn' });
+	}
+	if (silenced) note('Warnings are off for this game', false);
+
 	const checked = Boolean(input.valve || input.native || input.community);
 	// Valve's data has two parts, so a pick from one can stand beside an error in the other.
 	if (checked && input.failed?.valve) note(input.valve ? 'Part of Valve’s data couldn’t be read' : 'Valve’s pick couldn’t be read');
@@ -298,25 +318,17 @@ export function recommend(input: Input): Hint {
 	const slow = p.runs && input.community ? slowdowns(input.community, input.gpu) : null;
 	const isSlow = slow !== null && slow.share >= SLOW_FROM;
 	if (slow && isSlow) note(slow.line);
-	const chosen = input.selected?.byUser ? parseTool(input.selected.tool) : null;
-	const comparable = chosen && chosen.family !== 'custom' && chosen.family !== 'native';
-	const diff = p.proton && comparable && !input.muted ? compare(p.proton, chosen, input) : null;
 	const counted = p.counts || isSlow || diff?.counts;
 	if (counted) tooltip.push(sourceLine('ProtonDB reports', input.community, input.through));
-	if (diff) notes.unshift({ text: diff.why, warn: diff.level === 'warn' });
 	const card: Card = {
 		title: p.text,
 		...p.card,
 		notes,
-		uses: usesLine(p.names, input.inUse),
+		uses: difference ? null : usesLine(p.names, input.inUse, input.latestStable ?? null),
 		source: counted ? sourceLine('ProtonDB', input.community, input.through) : null,
 	};
 
-	if (diff && chosen) {
-		tooltip.unshift(diff.why);
-		// The row has no room for a second note, so slowdowns stay in the tooltip here.
-		const text = `${p.text} · you use ${label(chosen)}`;
-		return { text: diff.level === 'warn' ? `⚠ ${text}` : text, tooltip, card, level: diff.level, slow: isSlow };
-	}
-	return { text: isSlow ? `${p.text} · slowdowns reported` : p.text, tooltip, card, level: 'none', slow: isSlow };
+	// The row has no room for a second note, so with a difference slowdowns stay in the tooltip.
+	const more = diff && chosen ? ` · you use ${label(chosen)}` : isSlow ? ' · slowdowns reported' : '';
+	return { text: p.text + more, tooltip, card, level: diff?.level ?? 'none', silenced, slow: isSlow };
 }

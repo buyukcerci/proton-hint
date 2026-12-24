@@ -2,6 +2,7 @@
 ---
 --- There are two: the compatibility test in a game's own record, and a short
 --- list in the record of Steam's compatibility tools that ties games to a tool.
+--- That second record also says which numbered Proton is "Proton Stable" today.
 ---
 --- Steam keeps them in appcache/appinfo.vdf, or since November 2026 in 256
 --- files under appcache/appinfo/. Both layouts are described at
@@ -82,10 +83,15 @@ local WANTED = {
         configuration = { recommended_runtime = true },
     } } },
 }
--- "*" stands for every name, here the app ids in Valve's list.
+-- "*" stands for every name: the app ids in Valve's list, and Valve's own numbered Protons.
 local WANTED_LIST = {
-    appinfo = { appid = true, extended = { app_mappings = { ["*"] = { tool = true } } } },
+    appinfo = { appid = true, extended = {
+        app_mappings = { ["*"] = { tool = true } },
+        compat_tools = { ["*"] = { aliases = true } },
+    } },
 }
+-- Steam's own numbered Protons, not the ones for ARM (proton_11_arm).
+local NUMBERED = "^proton_(%d+)$"
 
 local NAMES = {}
 local function collect_names(tree)
@@ -98,7 +104,7 @@ collect_names(WANTED)
 collect_names(WANTED_LIST)
 
 --- Numbers of the names above in a string table: { [12] = "common", ... }.
---- Names that are app ids go into `ids`, when it is given.
+--- App ids and numbered Protons go into `ids`, when it is given.
 local function wanted_numbers(s, count, ids)
     local out, pos = {}, 1
     for i = 0, count - 1 do
@@ -109,7 +115,7 @@ local function wanted_numbers(s, count, ids)
             local name = s:sub(pos, stop - 1):lower()
             if NAMES[name] then
                 out[i] = name
-            elseif ids and name:find("^%d+$") then
+            elseif ids and (name:find("^%d+$") or name:find(NUMBERED)) then
                 ids[i] = name
             end
         end
@@ -226,15 +232,23 @@ local function read_record(f, opened, appid, wanted, numbers)
     return found
 end
 
---- Valve's list: { [367520] = "proton-stable", ... }.
+--- Valve's list: { [367520] = "proton-stable", ... }, and the tool "proton-stable" stands for.
 local function read_list(f, opened, ids)
     local numbers = opened.numbers and setmetatable(ids, { __index = opened.numbers })
     local app = read_record(f, opened, MANIFESTS, WANTED_LIST, numbers)
-    local list = {}
-    for id, entry in pairs(app and app.extended and app.extended.app_mappings or {}) do
+    local extended = app and app.extended or {}
+    local list, stable, newest = {}, nil, 0
+    for id, entry in pairs(extended.app_mappings or {}) do
         if type(entry.tool) == "string" and entry.tool ~= "" and tonumber(id) then list[tonumber(id)] = entry.tool end
     end
-    return list
+    -- Valve moves this alias to a new Proton once it is no longer a beta.
+    for name, entry in pairs(extended.compat_tools or {}) do
+        local number = tonumber(name:match(NUMBERED))
+        if number and number > newest and ("," .. (entry.aliases or "") .. ","):find(",proton-stable,", 1, true) then
+            stable, newest = name, number
+        end
+    end
+    return list, stable
 end
 
 local function open_file(f)
@@ -250,8 +264,8 @@ local function open_file(f)
     -- Read now, while the names in the string table are at hand. Trouble here
     -- says nothing about the games in the same file.
     if opened.records[MANIFESTS] then
-        local ok, list = pcall(read_list, f, opened, ids)
-        if ok then opened.list = list else opened.list_err = tostring(list) end
+        local ok, list, stable = pcall(read_list, f, opened, ids)
+        if ok then opened.list, opened.stable = list, stable else opened.list_err = tostring(list) end
     end
     return opened
 end
@@ -345,10 +359,11 @@ end
 ---
 --- @return string|nil tool
 --- @return string|nil err
+--- @return string|nil stable the tool that is Proton Stable today, "proton_11"
 function M.listed_tool(steam, appid, disk)
     local opened, err = with_file(steam, MANIFESTS, disk, function() return true end, function(_, opened) return opened end)
     if not opened then return nil, err end
-    return opened.list and opened.list[appid], opened.list_err
+    return opened.list and opened.list[appid], opened.list_err, opened.stable
 end
 
 return M

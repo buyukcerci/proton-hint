@@ -38,7 +38,7 @@ function get_game(appid)
     local start = utils.time_micro()
     local steam = millennium.steam_path()
     local valve, err, source = appinfo.valve_pick(steam, appid, disk)
-    local listed, list_err = appinfo.listed_tool(steam, appid, disk)
+    local listed, list_err, stable = appinfo.listed_tool(steam, appid, disk)
     local valve_ms = (utils.time_micro() - start) / 1000
 
     start = utils.time_micro()
@@ -53,6 +53,7 @@ function get_game(appid)
         valve = valve,
         valveError = err or list_err,
         listed = listed,
+        stable = stable,
         community = community,
         through = community and reports.through or nil,
         reportsError = reports_err,

@@ -27,12 +27,15 @@ interface AppDetails {
 export interface ToolInUse {
 	tool: string;
 	name: string;
-	/**
-	 * Who chose it, as a number only Steam explains. Its own settings page words 250 and 75 as
-	 * "selected by you for this title", but 75 has been seen on a game with nothing chosen.
-	 */
+	/** Who chose it, as a number only Steam explains. */
 	priority: number;
 }
+
+/**
+ * The priority of a Proton the person picked for this very game, seen on a real Steam. Its own
+ * page words 75 the same way, but 75 has been seen on a game with nothing chosen: it is Steam's default.
+ */
+export const PICKED_BY_HAND = 250;
 
 const steam = window as unknown as SteamWindow;
 

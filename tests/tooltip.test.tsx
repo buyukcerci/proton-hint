@@ -1,12 +1,14 @@
 import { expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Menu, MenuItem, pluginConfig, showContextMenu } from './millennium';
 import { BareTooltip, BoxedTooltip, somethingElse } from './steam-tooltip';
 
 const page = new Window();
 Object.assign(globalThis, { window: page, document: page.document, IS_REACT_ACT_ENVIRONMENT: false });
 mock.module('millennium', () => ({
 	findClassModule: () => undefined,
+	Menu, MenuItem, showContextMenu, pluginConfig,
 	findModuleExport: (wanted: (e: unknown) => boolean) => [null, {}, somethingElse, BoxedTooltip, BareTooltip].find(wanted),
 }));
 // Needs its own copy of frontend/steam.ts, which keeps the tooltip it found: hence --isolate in package.json.
@@ -21,7 +23,7 @@ async function popupFor(game: unknown) {
 	const host = page.document.createElement('div') as unknown as HTMLElement;
 	const root = createRoot(host);
 	root.render(<Entry appId={10} classes={{ GameStat: 'gs' }} />);
-	await new Promise(resolve => setTimeout(resolve, 50));
+	await new Promise(resolve => setTimeout(resolve, 150));
 	const html = host.querySelector('template')!.innerHTML;
 	const label = host.querySelector('.proton-hint')!.getAttribute('aria-label')!;
 	root.unmount();
@@ -52,9 +54,25 @@ test('the card stands on its own, and a screen reader gets the same facts as tex
 	expect(label).toBe('Recommended Proton: Proton Stable. Valve’s pick for this game. Works in 52 of 59 reports. ProtonDB reports, 12 months to Nov 2026. Click to open ProtonDB');
 });
 
+test('the card leads with the warning, names the person’s Proton once and says what a click does', async () => {
+	const community = ['d', '', 365, [39, 36, 5, 3, 10, 10, 0, 0, 5, 3, 14], [0, 23, 1, 33, 2, 66]];
+	Object.assign(page, { SteamClient: { Apps: { RegisterForAppDetails: (_: number, callback: (details: unknown) => void) => {
+		callback({ strCompatToolName: 'proton_8', strCompatToolDisplayName: 'Proton 8.0-5', nCompatToolPriority: 250 });
+		return { unregister() {} };
+	} } } });
+	const { popup, label } = await popupFor({ listed: 'proton-stable', stable: 'proton_11', community, through: '2026-11-02', gpu: 'amd' });
+	const text = popup.querySelector('.proton-hint-card')!.textContent!;
+	expect(text).toContain('You picked Proton 8.0, older than today’s Proton Stable (11)');
+	expect(text).not.toContain('Steam uses');
+	expect(text).toContain('ProtonDB, 12 months to Nov 2026Click for options');
+	expect(label).toStartWith('Warning. Recommended Proton: Proton Stable · you use Proton 8.0. You picked Proton 8.0, older');
+	expect(label).toEndWith('Click for options');
+	Object.assign(page, { SteamClient: undefined });
+});
+
 test('every verdict has a shape of its own, not only a colour', () => {
 	const marks = (['good', 'mixed', 'bad', 'unknown'] as const).map(tone => {
-		page.document.body.innerHTML = renderToStaticMarkup(<PopupCard card={{ ...recommend({}).card, tone }} test={[]} />);
+		page.document.body.innerHTML = renderToStaticMarkup(<PopupCard card={{ ...recommend({}).card, tone }} action="Click to open" test={[]} />);
 		return Array.from(page.document.body.querySelector('svg')!.querySelectorAll('path')).map(path => path.getAttribute('d')).join();
 	});
 	expect(new Set(marks).size).toBe(4);
@@ -63,7 +81,7 @@ test('every verdict has a shape of its own, not only a colour', () => {
 test('test lines come last, and a release has none', () => {
 	const { card } = recommend({});
 	const text = (test: string[]) => {
-		page.document.body.innerHTML = renderToStaticMarkup(<PopupCard card={card} test={test} />);
+		page.document.body.innerHTML = renderToStaticMarkup(<PopupCard card={card} action="Click to open" test={test} />);
 		return page.document.body.textContent!;
 	};
 	expect(text(['Test: one', 'Test: two'])).toEndWith('Test: oneTest: two');

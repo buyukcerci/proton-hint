@@ -1,8 +1,11 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { parseTool } from '../shared/proton';
 import { recommend, type Card, type GameSummary, type Gpu, type Hint } from '../shared/recommend';
-import { PopupCard } from './card';
+import { PopupCard, Warning } from './card';
+import { hasMenu, openMenu } from './menu';
 import type { RowClasses } from './placement';
-import { steamTooltip, watchTool, type ToolInUse } from './steam';
+import { useQuiet } from './quiet';
+import { PICKED_BY_HAND, steamTooltip, watchTool, type ToolInUse } from './steam';
 
 /** Test builds add what Steam reports and how long the lookup took to the tooltip. */
 const TEST_BUILD = true;
@@ -13,6 +16,8 @@ interface Game {
 	valveError?: string;
 	/** The tool Valve ties the game to, whatever its compatibility test says. */
 	listed?: string;
+	/** The numbered Proton that is Proton Stable today, "proton_11". */
+	stable?: string;
 	reportsError?: string;
 	community?: GameSummary;
 	through?: string;
@@ -51,6 +56,8 @@ export const Icon = () => (
 const ICON_WIDTH = 58;
 const FITS: CSSProperties = { flex: `1 1 ${ICON_WIDTH}px`, minWidth: 0, maxWidth: 'max-content' };
 const ONE_LINE: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
+/** In front of the text, without making the line taller. */
+const SIGN: CSSProperties = { display: 'inline', margin: '0 5px 0 0', verticalAlign: 'text-bottom' };
 
 /** Millennium hands over JSON text from the backend already parsed. Text is accepted too. */
 function readReply(reply: unknown): Game {
@@ -98,7 +105,7 @@ function valvePick({ listed, valve }: Game): { tool: string; tested?: number } |
 	return valve?.tool && valve.category >= WORKS_FROM ? { tool: valve.tool, tested: valve.tested } : null;
 }
 
-function hintFor(game: Game, inUse: ToolInUse | null): Hint {
+function hintFor(game: Game, inUse: ToolInUse | null, quiet: boolean | null): Hint {
 	try {
 		return recommend({
 			valve: valvePick(game),
@@ -106,6 +113,10 @@ function hintFor(game: Game, inUse: ToolInUse | null): Hint {
 			through: game.through,
 			native: inUse?.tool.startsWith('steamlinuxruntime') ?? false,
 			inUse,
+			// Not before it is known whether a warning may show, or it would flash up and go.
+			selected: inUse && quiet !== null ? { tool: inUse.tool, byUser: inUse.priority === PICKED_BY_HAND } : null,
+			quiet: quiet ?? false,
+			latestStable: game.stable ? parseTool(game.stable).version[0] : null,
 			gpu: game.gpu === 'none' ? null : game.gpu,
 			failed: { valve: Boolean(game.valveError), reports: Boolean(game.reportsError) },
 		});
@@ -120,43 +131,54 @@ const LOOKING: Card = { tone: 'unknown', title: 'Looking up this game', why: 'On
 export function Entry({ appId, classes }: { appId: number; classes: RowClasses }) {
 	const game = useGame(appId);
 	const inUse = useTool(appId);
-	const hint = game && hintFor(game, inUse);
+	const [quiet, setQuiet] = useQuiet(appId);
+	const hint = game && hintFor(game, inUse, quiet);
+
+	const openPage = () => window.open(`steam://openurl_external/https://www.protondb.com/app/${appId}`);
+	// Straight to the page, as long as there is nothing else to choose.
+	const choices = hint && (hint.level === 'warn' || hint.silenced) && hasMenu() ? [
+		{ text: 'Open ProtonDB', act: openPage },
+		{ text: hint.silenced ? 'Warn about this game again' : 'Don’t warn for this game', act: () => setQuiet(!hint.silenced) },
+	] : null;
+	const act = (event: { currentTarget: Element }) => (choices ? openMenu(event.currentTarget, choices) : void openPage());
 
 	const card = hint?.card ?? LOOKING;
 	const lines = hint ? [...hint.tooltip] : [card.title];
 	if (card.uses) lines.push(card.uses);
-	lines.push('Click to open ProtonDB');
+	lines.push(choices ? 'Click for options' : 'Click to open ProtonDB');
 	const test: string[] = [];
 	if (TEST_BUILD && game) {
 		const errors = Array.from(new Set([game.valveError, game.reportsError])).filter(Boolean);
 		test.push(
 			`Test: tool "${inUse?.tool ?? '?'}", priority ${inUse?.priority ?? '?'}`,
-			`Test: Valve "${game.valve?.tool ?? '-'}", category ${game.valve?.category ?? '-'}, listed "${game.listed ?? '-'}"${errors.map(e => `, ${e}`).join('')}`,
+			`Test: Valve "${game.valve?.tool ?? '-'}", category ${game.valve?.category ?? '-'}, listed "${game.listed ?? '-'}", stable "${game.stable ?? '-'}"${errors.map(e => `, ${e}`).join('')}`,
 			`Test: ${game.gpu ?? '?'}, ${game.timing ?? '?'}`,
 		);
 	}
 
 	// Steam's box, or the plain title when Steam's tooltip is missing, has room for lines only.
 	const tooltip = steamTooltip();
-	const content = tooltip?.bare ? <PopupCard card={card} test={test} /> : [...lines, ...test].map(line => <div key={line}>{line}</div>);
+	const action = choices ? 'Click for options' : card.source ? 'Click to open' : 'Click to open ProtonDB';
+	const content = tooltip?.bare ? <PopupCard card={card} action={action} test={test} /> : [...lines, ...test].map(line => <div key={line}>{line}</div>);
 	const text = hint?.text ?? '…';
-	const openPage = () => window.open(`steam://openurl_external/https://www.protondb.com/app/${appId}`);
+	const warns = hint?.level === 'warn';
 	const body = (
 		<div
 			className={['proton-hint', classes.GameStat, classes.LastPlayed].filter(Boolean).join(' ')}
 			style={{ cursor: 'pointer', ...(tooltip ? {} : FITS) }}
 			title={tooltip ? undefined : [...lines, ...test].join('\n')}
-			role="link"
+			role={choices ? 'button' : 'link'}
+			aria-haspopup={choices ? 'menu' : undefined}
 			tabIndex={0}
-			aria-label={[`Recommended Proton: ${text}`, ...lines].join('. ')}
-			onClick={openPage}
-			onKeyDown={event => { if (event.key === 'Enter') openPage(); }}
+			aria-label={[`${warns ? 'Warning. ' : ''}Recommended Proton: ${text}`, ...lines].join('. ')}
+			onClick={act}
+			onKeyDown={event => { if (event.key === 'Enter') act(event); }}
 		>
 			{/* Steam hides the other icons in a narrow window. This one stays, as it may be all there is room for. */}
 			<div className={[classes.GameStatIconForced ?? classes.GameStatIcon, classes.PlaytimeIcon].filter(Boolean).join(' ')} style={{ flex: 'none' }}><Icon /></div>
 			<div className={classes.GameStatRight} style={{ minWidth: 0 }}>
 				<div className={classes.PlayBarLabel} style={ONE_LINE}>Recommended Proton</div>
-				<div className={[classes.PlayBarDetailLabel, classes.LastPlayedInfo].filter(Boolean).join(' ')} style={ONE_LINE}>{text}</div>
+				<div className={[classes.PlayBarDetailLabel, classes.LastPlayedInfo].filter(Boolean).join(' ')} style={ONE_LINE}>{warns && <Warning size={13} style={SIGN} />}{text}</div>
 			</div>
 		</div>
 	);

@@ -1,6 +1,6 @@
 # <img src="assets/logo.svg" width="72" height="72" align="center" alt=""> proton-hint
 
-Shows the recommended Proton version on Steam library pages.
+Shows the recommended Proton version on Steam library pages, and warns when you picked an older or clearly worse one.
 
 > **Early work.** The first version is being tested and there is no release yet.
 
@@ -22,7 +22,16 @@ About one in seven doesn't say which Proton it is about. Those are counted, but 
 
 Slowdowns people report are shown as a note, using reports from your own GPU brand when there are enough. They never change the recommendation. Steam Deck reports count for the recommendation, but not for this note.
 
-**Planned:** a warning when you picked a Proton for a game yourself and it is older than the recommended one, or clearly worse in reports. An older Proton that works in at least 80% of its reports, with 5 or more of them, gets a remark instead.
+## When it warns
+
+Only about a Proton you picked for that very game, under **Properties → Compatibility**. The line gets a warning sign when your pick is
+
+- older than the recommended Proton, or than today's Proton Stable where the default is fine
+- GE-Proton or Proton Experimental in a game where players' reports call it clearly worse than the default
+
+An older Proton that works in at least 80% of its reports, with 5 or more of them, gets a remark without a sign. So do newer Protons and a GE-Proton that is up to date. Other custom builds, such as proton-cachyos, are not compared at all.
+
+A click on the entry opens the game's ProtonDB page. While there is a warning it opens a small menu instead, where you can also choose **Don't warn for this game**. The same menu switches the warning back on. Your choice is kept in Millennium's settings.
 
 ## What it can't do
 
@@ -48,7 +57,7 @@ python3 data/build_summary.py reports_nov1_2026.tar.gz data/summary.json
 
 - Only the game whose page is open is looked up. The library is never scanned and nothing is polled.
 - Reports are processed on GitHub. The plugin looks up one row of a small file and makes no request per game.
-- Valve's pick is read from Steam's own files in Millennium's separate backend process, one record at a time, and kept until Steam changes the file.
+- Valve's pick is read from Steam's own files in Millennium's separate backend process, one record at a time, and kept until Steam changes the file. Which Proton is Stable today is in one of the same records.
 
 ## Development
 

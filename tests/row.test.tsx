@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { Window } from 'happy-dom';
+import { menu, Menu, MenuItem, pluginConfig, settings, showContextMenu } from './millennium';
 
 const classes = {
 	InPage: 'inpage', GameStatIconForced: 'gsif', StatusAndStats: 'sas', GameStatsSection: 'gss', GameStat: 'gs', GameStatIcon: 'gsi', GameStatRight: 'gsr',
@@ -16,6 +17,7 @@ mock.module('millennium', () => ({
 	findModuleExport: () => undefined,
 	definePlugin: (plugin: () => unknown) => plugin,
 	Millennium: { AddWindowCreateHook: (hook: typeof onWindow) => { onWindow = hook; } },
+	Menu, MenuItem, showContextMenu, pluginConfig,
 }));
 
 const { createRoot } = await import('react-dom/client');
@@ -30,12 +32,15 @@ const open = (path: string) => { steam.MainWindowBrowserManager = { m_lastLocati
 /** Millennium 3.8.0 parses replies that are JSON and passes other text on (ipc_main::lua_evaluate). */
 const throughMillennium = (reply: string): unknown => { try { return JSON.parse(reply); } catch { return reply; } };
 const get_game = mock(async (appId: number) => throughMillennium(JSON.stringify(appId === 10
-	? { valve: { tool: 'proton_experimental', category: 2, tested: 1796083200 }, gpu: 'amd', timing: '1.0 ms' }
-	: { community: ['d', '', 365, [20, 19, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]], gpu: 'none' })));
+	? { valve: { tool: 'proton_experimental', category: 2, tested: 1796083200 }, stable: 'proton_11', gpu: 'amd', timing: '1.0 ms' }
+	: { community: ['d', '', 365, [20, 19, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]], stable: 'proton_11', gpu: 'none' })));
 const unregister = mock(() => {});
-let tool = { strCompatToolName: 'proton_10', strCompatToolDisplayName: 'Proton 10.0-4', nCompatToolPriority: 250 };
+let tool = { strCompatToolName: 'proton_10', strCompatToolDisplayName: 'Proton 10.0-4', nCompatToolPriority: 75 };
 const PROTON_10 = tool;
+const PICKED = { ...PROTON_10, nCompatToolPriority: 250 };
+let changeTool: (details: unknown) => void = () => {};
 const register = mock((_: number, callback: (details: unknown) => void) => {
+	changeTool = callback;
 	callback(tool);
 	return { unregister };
 });
@@ -55,6 +60,8 @@ beforeEach(() => {
 	get_game.mockClear();
 	unregister.mockClear();
 	register.mockClear();
+	showContextMenu.mockClear();
+	settings.file = {};
 	Object.assign(globalThis, { backend: { get_game } });
 	steam.SP_REACTDOM = { createRoot };
 	steam.appStore = undefined;
@@ -335,6 +342,96 @@ test('lets go of a window that closes', async () => {
 	onDismount();
 	expect(inside.querySelector('.proton-hint')).toBeNull();
 	expect(unregister).toHaveBeenCalledTimes(2);
+});
+
+describe('a Proton picked by hand', () => {
+	const entry = () => doc.querySelector<HTMLElement>('.proton-hint')!;
+	const line = () => entry().querySelector('.pbd')!;
+	const show = async (picked = PICKED) => {
+		stop();
+		tool = picked;
+		doc.body.innerHTML = row(ACHIEVEMENTS);
+		stop = watchRow(doc);
+		await settle();
+	};
+	const saves = () => new Promise(resolve => setTimeout(resolve, 150));
+
+	test('warns when it is older than the pick, with a sign of our own', async () => {
+		await show();
+		expect(line().textContent).toBe('Proton Experimental · you use Proton 10.0');
+		expect(line().querySelector('svg')).not.toBeNull();
+		expect(entry().getAttribute('title')).toStartWith('You picked Proton 10.0, older than the recommended one\nValve’s pick for this game');
+		expect(entry().getAttribute('title')).not.toContain('Steam uses');
+		expect(entry().getAttribute('aria-label')).toStartWith('Warning. Recommended Proton: Proton Experimental');
+	});
+
+	test('is told apart from Steam’s default by its priority alone', async () => {
+		for (const nCompatToolPriority of [0, 75, 85, 100]) {
+			await show({ ...PICKED, nCompatToolPriority });
+			expect(line().textContent).toBe('Proton Experimental');
+			expect(line().querySelector('svg')).toBeNull();
+		}
+	});
+
+	test('is compared with the Proton that is Stable today', async () => {
+		open('/library/app/20');
+		await show();
+		expect(line().textContent).toBe('Default is fine · you use Proton 10.0');
+		expect(entry().getAttribute('title')).toStartWith('You picked Proton 10.0, older than today’s Proton Stable (11)');
+		await show({ ...PICKED, strCompatToolName: 'proton_11', strCompatToolDisplayName: 'Proton 11.0-2' });
+		expect(line().textContent).toBe('Default is fine');
+	});
+
+	test('is followed while the page stays open', async () => {
+		await show();
+		changeTool({ strCompatToolName: 'proton_experimental', strCompatToolDisplayName: 'Proton Experimental', nCompatToolPriority: 250 });
+		await saves();
+		expect(line().textContent).toBe('Proton Experimental');
+		expect(line().querySelector('svg')).toBeNull();
+		changeTool(PICKED);
+		await saves();
+		expect(line().querySelector('svg')).not.toBeNull();
+	});
+
+	test('gets a remark without a sign when nothing is wrong with it', async () => {
+		await show({ ...PICKED, strCompatToolName: 'GE-Proton11-17-x86_64', strCompatToolDisplayName: 'GE-Proton11-17-x86_64' });
+		expect(line().textContent).toBe('Proton Experimental · you use GE-Proton11-17');
+		expect(line().querySelector('svg')).toBeNull();
+		entry().click();
+		expect(showContextMenu).not.toHaveBeenCalled();
+	});
+
+	test('a warning can be switched off for the game, stays off, and comes back', async () => {
+		const opened = spyOn(page, 'open').mockImplementation(() => null as never);
+		settings.file.no_warning_for = [440];
+		await show();
+		expect([entry().getAttribute('role'), entry().getAttribute('aria-haspopup')]).toEqual(['button', 'menu']);
+		expect(entry().getAttribute('title')).toContain('Click for options');
+		entry().click();
+		expect(showContextMenu.mock.lastCall![1]).toBe(entry());
+		expect(menu.texts()).toEqual(['Open ProtonDB', 'Don’t warn for this game']);
+		expect(opened).not.toHaveBeenCalled();
+		menu.choose('Open ProtonDB');
+		expect(String(opened.mock.calls[0][0])).toBe('steam://openurl_external/https://www.protondb.com/app/10');
+
+		menu.choose('Don’t warn for this game');
+		await saves();
+		expect(settings.file.no_warning_for).toEqual([440, 10]);
+		for (const again of [false, true]) {
+			if (again) await show();
+			expect(line().textContent).toBe('Proton Experimental');
+			expect(line().querySelector('svg')).toBeNull();
+			expect(entry().getAttribute('title')).toContain('Warnings are off for this game\n');
+			expect(entry().getAttribute('title')).toContain('Steam uses Proton 10.0-4 instead');
+		}
+		entry().dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event);
+		expect(menu.texts()).toEqual(['Open ProtonDB', 'Warn about this game again']);
+		menu.choose('Warn about this game again');
+		await saves();
+		expect(settings.file.no_warning_for).toEqual([440]);
+		expect(line().textContent).toBe('Proton Experimental · you use Proton 10.0');
+		opened.mockRestore();
+	});
 });
 
 test('a game nobody reported on says so', async () => {

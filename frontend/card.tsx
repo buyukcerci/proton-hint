@@ -26,8 +26,8 @@ const BOX: CSSProperties = {
 const RULE: CSSProperties = { marginTop: 8, paddingTop: 6, borderTop: '1px solid rgba(255, 255, 255, 0.11)', color: SOFT, fontSize: 11.5 };
 const ROW: CSSProperties = { display: 'flex', alignItems: 'flex-start', gap: 7, marginTop: 8 };
 
-const Mark = ({ size = 15, color = TONES.unknown, children }: { size?: number; color?: string; children: ReactNode }) => (
-	<svg viewBox="0 0 16 16" width={size} height={size} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" style={{ flex: 'none', marginTop: 2 }} aria-hidden="true">{children}</svg>
+const Mark = ({ size = 15, color = TONES.unknown, style, children }: { size?: number; color?: string; style?: CSSProperties; children: ReactNode }) => (
+	<svg viewBox="0 0 16 16" width={size} height={size} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" style={{ flex: 'none', marginTop: 2, ...style }} aria-hidden="true">{children}</svg>
 );
 
 /** A shape of its own for every tone, so that nobody depends on the colour. */
@@ -56,8 +56,13 @@ function Score({ score: { yes, of, says }, tone }: { score: NonNullable<Card['sc
 	);
 }
 
-/** The popup: the answer first, then how sure it is, then what else to know. */
-export function PopupCard({ card, test }: { card: Card; test: string[] }) {
+/** A yellow warning triangle, drawn here because not every font has the sign. */
+export const Warning = ({ size, style }: { size?: number; style?: CSSProperties }) => (
+	<Mark size={size} color={TONES.mixed} style={style}><path d="M8 1.6 15 14H1z" /><path d="M8 6v4M8 11.4v1.2" /></Mark>
+);
+
+/** The popup: the answer first, then how sure it is, then what else to know. `action` is what a click does. */
+export function PopupCard({ card, action, test }: { card: Card; action: string; test: string[] }) {
 	return (
 		<div className="proton-hint-card" style={BOX}>
 			<div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, color: '#fff', fontSize: 16, fontWeight: 700, lineHeight: 1.3 }}>
@@ -69,7 +74,7 @@ export function PopupCard({ card, test }: { card: Card; test: string[] }) {
 			{card.notes.map(({ text, warn }) => (
 				<div key={text} style={ROW}>
 					{warn
-						? <Mark color={TONES.mixed}><path d="M8 1.6 15 14H1z" /><path d="M8 6v4M8 11.4v1.2" /></Mark>
+						? <Warning />
 						: <Mark><circle cx="8" cy="8" r="6.2" /><path d="M8 7v4.4M8 4.4v1.2" /></Mark>}
 					<div>{text.replace(/\(.*\)/, count => count.replaceAll(' ', '\u00a0'))}</div>
 				</div>
@@ -77,7 +82,7 @@ export function PopupCard({ card, test }: { card: Card; test: string[] }) {
 			{card.uses && <div style={ROW}><Mark><path d="M2 5.5h11M10 2.5l3 3-3 3M14 10.5H3M6 7.5l-3 3 3 3" /></Mark><div>{card.uses}</div></div>}
 			<div style={{ ...RULE, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 10 }}>
 				{card.source && <div>{card.source}</div>}
-				<div>{card.source ? 'Click to open' : 'Click to open ProtonDB'}</div>
+				<div>{action}</div>
 			</div>
 			{test.length > 0 && <div style={RULE}>{test.map(line => <div key={line}>{line}</div>)}</div>}
 		</div>
