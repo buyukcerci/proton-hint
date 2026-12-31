@@ -1,14 +1,27 @@
 # Development
 
-## Build and test
+[proton-hint](../README.md) · [Installation](../README.md#installation) · [How it recommends](how-it-recommends.md) · [In Steam](in-steam.md) · **Development**
 
-You need [Bun](https://bun.sh), LuaJIT, Python 3 and pytest. On Arch and CachyOS, `sudo pacman -S luajit python-pytest` installs the last three.
+## Build
+
+You need [Bun](https://bun.sh).
 
 ```sh
+git clone https://github.com/buyukcerci/proton-hint.git
+cd proton-hint
 bun install
+bun run build          # build/proton-hint.star
+```
+
+To try it in Steam, follow [Installation](../README.md#installation) from step 3.
+
+## Test
+
+The tests also need LuaJIT, Python 3 and pytest. On Arch and CachyOS, `sudo pacman -S luajit python-pytest` installs them.
+
+```sh
 bun run check          # types, the rule, the play bar entry and the backend
 python3 -m pytest      # the data script
-bun run build          # build/proton-hint.star
 ```
 
 ## Report data
@@ -35,7 +48,3 @@ python3 data/build_summary.py --force reports_nov1_2026.tar.gz data/summary.json
 
 - **It fails, and GitHub sends a mail,** when there has been no new export for 75 days.
 - **GitHub switches it off** after 60 days without a commit. Switch it on again under Actions.
-
----
-
-Back to the [README](../README.md)

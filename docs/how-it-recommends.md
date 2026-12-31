@@ -1,5 +1,7 @@
 # How it recommends
 
+[proton-hint](../README.md) · [Installation](../README.md#installation) · **How it recommends** · [In Steam](in-steam.md) · [Development](development.md)
+
 proton-hint checks these in order and stops at the first one that has an answer.
 
 1. **Valve's pick**, when Valve ties the game to a Proton, or rates the game as working and names a Proton for it.
@@ -38,7 +40,3 @@ This note never changes the recommendation.
 ## Planned: a warning
 
 Not built in yet: a warning when you picked a Proton for a game yourself and it is older than the recommended one, or clearly worse in reports. An older Proton that works in at least 80% of its reports, with 5 or more of them, gets a remark instead.
-
----
-
-Back to the [README](../README.md)

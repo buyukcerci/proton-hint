@@ -2,6 +2,8 @@
 
 Shows the recommended Proton version on Steam library pages.
 
+[Installation](#installation) · [How it recommends](docs/how-it-recommends.md) · [In Steam](docs/in-steam.md) · [Development](docs/development.md)
+
 > **Early work.** The first version is being tested and there is no release yet.
 
 proton-hint is a [Millennium](https://steambrew.app) plugin for the desktop Steam client on Linux. It adds one more entry to the row beside the Play button, to the right of Achievements. Point at it for the reasons, click it to open the game on ProtonDB.
@@ -13,6 +15,20 @@ proton-hint is a [Millennium](https://steambrew.app) plugin for the desktop Stea
 - **Slowdowns:** a note when many players report them, from your own GPU brand when there are enough reports.
 
 Only the game whose page is open is looked up. Your library is never scanned.
+
+## Installation
+
+There is nothing to download yet. Until the first release you can build the plugin and try it:
+
+1. [Install Millennium](https://docs.steambrew.app/users/getting-started/installation). It doesn't support Steam from Flatpak or Snap.
+2. [Build proton-hint](docs/development.md#build).
+3. Copy it to Millennium's plugin folder:
+
+   ```sh
+   install -Dm644 build/proton-hint.star ~/.local/share/millennium/plugins/proton-hint.star
+   ```
+
+4. Restart Steam, open **Steam → Millennium → Plugins**, switch proton-hint on and save.
 
 ## Read more
 
