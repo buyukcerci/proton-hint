@@ -4,62 +4,21 @@ Shows the recommended Proton version on Steam library pages.
 
 > **Early work.** The first version is being tested and there is no release yet.
 
-proton-hint is a [Millennium](https://steambrew.app) plugin for the desktop Steam client on Linux. It adds one more entry to the row beside the Play button, to the right of Achievements.
+proton-hint is a [Millennium](https://steambrew.app) plugin for the desktop Steam client on Linux. It adds one more entry to the row beside the Play button, to the right of Achievements. Point at it for the reasons, click it to open the game on ProtonDB.
 
-## How it recommends
+## What it tells you
 
-1. **Valve's pick**, when Valve ties the game to a Proton, or rates the game as working and names a Proton for it.
-2. **Native**, when Steam runs the game's own Linux version.
-3. **ProtonDB reports** otherwise. Another Proton is only recommended when it and the default both have at least 10 reports, it does at least 20 points better, and chance doesn't explain the gap.
-4. If no other Proton stands out, the default is fine when it works in at least 80% of its reports. A game that works in less than 40% of all reports is shown as mostly not working.
-5. When reports are few or split, it says so instead of guessing.
+- **Which Proton to use:** Valve's pick when there is one, otherwise what players' ProtonDB reports support.
+- **How sure that is:** how many reports there are and how many call the game working. When they are few or split, it says so instead of guessing.
+- **Slowdowns:** a note when many players report them, from your own GPU brand when there are enough reports.
 
-Reports count for 12 months, up to the date in the tooltip. When a game's last 60 days are clearly better or worse than the months before (at least 10 reports on each side, 20 points apart, and less than a 1% chance of that being luck), only those 60 days count. The one exception: a recommended Proton stays when two months of reports are too few to compare it with the default.
+Only the game whose page is open is looked up. Your library is never scanned.
 
-With a pick from Valve, the tooltip also says how many reports call the game working. That never changes the pick.
+## Read more
 
-About one in seven doesn't say which Proton it is about. Those are counted, but not used for the recommendation, so ProtonDB can show more reports than the plugin compares.
-
-Slowdowns people report are shown as a note, using reports from your own GPU brand when there are enough. They never change the recommendation. Steam Deck reports count for the recommendation, but not for this note.
-
-**Planned:** a warning when you picked a Proton for a game yourself and it is older than the recommended one, or clearly worse in reports. An older Proton that works in at least 80% of its reports, with 5 or more of them, gets a remark instead.
-
-## What it can't do
-
-- Steam's row holds one line. In a narrow window the text is shortened, and when there is no room for the icon either, the entry is hidden.
-- Offline, Steam leaves this row empty, so the entry is missing too.
-- If the entry disappears from every game after a Steam update, Millennium probably needs an update for that Steam version. Its log then has a line that starts with `proton-hint:`.
-
-## Data
-
-`data/summary.json` is built from ProtonDB's monthly export by `data/build_summary.py`. A scheduled job looks for a new export every week and refuses one that looks broken.
-
-To build it yourself, download an export from [bdefore/protondb-data](https://github.com/bdefore/protondb-data/tree/master/reports). It takes about 3.5 GB of memory.
-
-```sh
-python3 data/build_summary.py reports_nov1_2026.tar.gz data/summary.json
-```
-
-- After a change to the script, start **Update report data** by hand under Actions, with "Build again" ticked. Add `--force` to the command above when the change moves so many games that the script refuses its own result.
-- The job fails, and GitHub sends a mail, when there has been no new export for 75 days.
-- GitHub switches scheduled jobs off after 60 days without a commit. If that happens, switch it on again under Actions.
-
-## What it costs Steam
-
-- Only the game whose page is open is looked up. The library is never scanned and nothing is polled.
-- Reports are processed on GitHub. The plugin looks up one row of a small file and makes no request per game.
-- Valve's pick is read from Steam's own files in Millennium's separate backend process, one record at a time, and kept until Steam changes the file.
-
-## Development
-
-You need [Bun](https://bun.sh), LuaJIT, Python 3 and pytest. On Arch and CachyOS, `sudo pacman -S luajit python-pytest` installs the last three.
-
-```sh
-bun install
-bun run check          # types, the rule, the play bar entry and the backend
-python3 -m pytest      # the data script
-bun run build          # build/proton-hint.star
-```
+- [How it recommends](docs/how-it-recommends.md): where a recommendation comes from and what each line means
+- [In Steam](docs/in-steam.md): why the entry can be missing, and what the plugin costs Steam
+- [Development](docs/development.md): build and test the plugin, update the report data
 
 ## Licence
 
